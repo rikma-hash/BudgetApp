@@ -181,3 +181,4 @@
 - **Filtri**: ⚙︎ Filtra… per togliere qualsiasi categoria; valgono anche per spese e totali delle settimane nello Storico e per l'elenco categorie della Home.
 - **Sposta…** nella scheda della spesa: dal mese a un viaggio, dal viaggio al mese o tra viaggi (`POST /api/expenses/move`).
 - Provato su copia (porta 8766, 390 px): risparmi −48,72; filtri Svago+Varie 628,92 € uguale in Home e Storico (somma delle settimane); Sposta andata e ritorno con totale del mese invariato; Home/Storico uguali a Mac spento; sforo di 0,15 € segnato.
+- **Pubblicata per gli amici** (ramo `stabile` = fb9e7ae): si aggiornano da soli entro 6 ore.
