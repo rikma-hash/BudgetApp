@@ -12,7 +12,7 @@
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/static/icon-180.png">
 <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="/static/style.css?v=48">
+<link rel="stylesheet" href="/static/style.css?v=49">
 <script>
   try {
     const p = JSON.parse(localStorage.getItem("prefs") || "{}");
@@ -465,7 +465,10 @@
     <p class="hint" id="tx-meta"></p>
   </div>
   <textarea id="tx-note" rows="5" placeholder="Note" aria-label="Note"></textarea>
-  <button type="button" class="primary" id="tx-close">Chiudi</button>
+  <div class="dlg-actions">
+    <button type="button" class="secondary" id="tx-move">Sposta…</button>
+    <button type="button" class="primary" id="tx-close">Chiudi</button>
+  </div>
 </dialog>
 
 <dialog id="ntdlg" class="small-dialog">
@@ -576,6 +579,31 @@
   </form>
 </dialog>
 
+<dialog id="filtdlg" class="small-dialog">
+  <form method="dialog">
+    <h3>Togli dai totali</h3>
+    <p class="hint">Le categorie spuntate non contano in speso, budget, settimana e Storico. Vale su questo telefono.</p>
+    <ul class="month-checks" id="filt-list"></ul>
+    <div class="dlg-actions">
+      <button type="button" class="secondary" id="filt-none">Contale tutte</button>
+      <button value="ok" class="primary">Fatto</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="movedlg" class="small-dialog">
+  <form method="dialog">
+    <h3>Sposta la spesa</h3>
+    <p class="hint" id="mv-text"></p>
+    <label class="field"><span>Dove</span> <select id="mv-where" aria-label="Dove spostarla"></select></label>
+    <label class="field"><span>Categoria</span> <select id="mv-cat" aria-label="Categoria"></select></label>
+    <div class="dlg-actions">
+      <button type="button" data-close="cancel" class="secondary">Annulla</button>
+      <button value="ok" class="primary" id="mv-ok">Sposta</button>
+    </div>
+  </form>
+</dialog>
+
 <dialog id="catdlg" class="small-dialog">
   <form method="dialog">
     <h3 id="cd-title">Categoria</h3>
@@ -626,7 +654,7 @@
 </dialog>
 
 <div id="toast" role="status"></div>
-<script src="/static/i18n.js?v=48"></script>
-<script src="/static/app.js?v=48"></script>
+<script src="/static/i18n.js?v=49"></script>
+<script src="/static/app.js?v=49"></script>
 </body>
 </html>

@@ -130,7 +130,7 @@ async function revalidate(path) {
 // Ogni modifica che non arriva al Mac (budget, piano, spese già salvate, categorie, abbonamenti, viaggi…) resta qui
 // in ordine e parte appena il Mac risponde. Intanto correggo le copie salvate nel telefono (patchOffline), così la
 // modifica si vede subito e non "torna com'era" rientrando. Le spese nuove hanno la loro coda (queue).
-const NO_QUEUE_EXACT = new Set(["/api/expenses", "/api/trips/expense"]);
+const NO_QUEUE_EXACT = new Set(["/api/expenses", "/api/trips/expense", "/api/expenses/move"]);
 const NO_QUEUE_PREFIX = ["/api/months/add", "/api/suggest", "/api/diag", "/api/advice", "/api/import", "/api/update"];
 const queueable = (path) => !NO_QUEUE_EXACT.has(path) && !NO_QUEUE_PREFIX.some((p) => path.startsWith(p));
 const ops = () => store.get("ops", []);
@@ -421,9 +421,20 @@ async function refresh() {
   try {
     data = await api("/api/state?day=" + today());
     store.set("state", data);
+    if (online && !staleSince) syncMonthCopy(data.summary?.sheet);
   } catch (e) { if (e.network) setOnline(false); else failMsg(e); }
   renderStatus();
   if (view === "home") renderHome();
+}
+// Home e Storico devono dare gli stessi numeri anche a Mac spento: ogni volta che la Home arriva fresca dal Mac
+// aggiorno anche la copia del mese in corso (prima restava quella dell'ultima visita allo Storico, magari di giorni prima)
+function syncMonthCopy(sheetName) {
+  if (!sheetName || syncMonthCopy.busy) return;
+  syncMonthCopy.busy = true;
+  api("/api/month?sheet=" + encodeURIComponent(sheetName)).then((v) => {
+    if (view === "history" && histMode === "month" && monthData?.summary?.sheet === sheetName
+      && JSON.stringify(v) !== JSON.stringify(monthData)) { monthData = v; renderMonth(); }
+  }).catch(() => {}).finally(() => (syncMonthCopy.busy = false));
 }
 
 function renderStatus() {
@@ -465,19 +476,37 @@ window.addEventListener("hashchange", () => { const h = location.hash.slice(1); 
 // ================= ESCLUSIONI =================
 
 const EXCL = [["affitto", "🏠 Senza affitto"], ["viaggi", "✈️ Senza viaggi"]];
-let excluded = new Set(store.get("excluded", []));
+let excluded = new Set(store.get("excluded", []));  // nomi delle categorie tolte dai totali (minuscolo)
+const capFirst = (x) => x.charAt(0).toUpperCase() + x.slice(1);
 
 function exclHtml() {
-  return EXCL.map(([k, label]) => `<button type="button" data-excl="${k}" class="${excluded.has(k) ? "on" : ""}">${label}</button>`).join("");
+  const others = [...excluded].filter((k) => !EXCL.some(([q]) => q === k));
+  return EXCL.map(([k, label]) => `<button type="button" data-excl="${k}" class="${excluded.has(k) ? "on" : ""}">${label}</button>`).join("")
+    + `<button type="button" data-excl-pick class="${others.length ? "on" : ""}">⚙︎ ${others.length ? `Senza ${others.length === 1 ? esc(capFirst(others[0])) : others.length + " categorie"}` : "Filtra…"}</button>`;
 }
-document.addEventListener("click", (e) => {
-  const b = e.target.closest("[data-excl]"); if (!b) return;
-  const k = b.dataset.excl;
-  excluded.has(k) ? excluded.delete(k) : excluded.add(k);
+function exclChanged() {
   store.set("excluded", [...excluded]);
   if (view === "home") renderHome();
   if (view === "history" && monthData) renderMonth();
+}
+document.addEventListener("click", (e) => {
+  if (e.target.closest("[data-excl-pick]")) return pickExcluded();
+  const b = e.target.closest("[data-excl]"); if (!b) return;
+  const k = b.dataset.excl;
+  excluded.has(k) ? excluded.delete(k) : excluded.add(k);
+  exclChanged();
 });
+// "Filtra…": scegli tu quali categorie togliere dai totali (oltre ad affitto e viaggi)
+function pickExcluded() {
+  const cats = (view === "history" && monthData ? monthData.summary.categories : data?.summary?.categories || []).map((c) => c.category);
+  const all = [...new Map([...cats, ...excluded].map((c) => [lc(c), cats.find((x) => lc(x) === lc(c)) || capFirst(c)])).values()];
+  $("filt-list").innerHTML = all.map((c) => `<li><label class="check"><input type="checkbox" value="${esc(lc(c))}" ${excluded.has(lc(c)) ? "checked" : ""}> ${emoji(c)} ${esc(c)}</label></li>`).join("");
+  const dlg = $("filtdlg");
+  const apply = () => { excluded = new Set([...$("filt-list").querySelectorAll("input:checked")].map((i) => i.value)); exclChanged(); };
+  $("filt-list").onchange = apply;
+  $("filt-none").onclick = () => { $("filt-list").querySelectorAll("input").forEach((i) => (i.checked = false)); apply(); dlg.close(); };
+  dlg.showModal();
+}
 const isExcluded = (cat) => excluded.has(String(cat || "").toLowerCase());
 
 /** Totali di un riepilogo mese togliendo le categorie escluse. */
@@ -485,7 +514,8 @@ function adjusted(s) {
   const cats = s.categories.filter((c) => !isExcluded(c.category));
   const out = cats.reduce((a, c) => ({ total: a.total + c.total, budget: a.budget + c.budget }), { total: 0, budget: 0 });
   out.cats = cats;
-  out.label = [...excluded].length ? " (" + EXCL.filter(([k]) => excluded.has(k)).map(([, l]) => l.split(" ").slice(1).join(" ").toLowerCase()).join(", ") + ")" : "";
+  const names = [...excluded].map((k) => (EXCL.find(([q]) => q === k)?.[1].split(" ").slice(1).join(" ").toLowerCase().replace(/^senza /, "")) || k);
+  out.label = names.length ? " (senza " + names.join(", ") + ")" : "";
   return out;
 }
 
@@ -521,7 +551,7 @@ function renderHome() {
     + `<div class="week-box"><div><span>Oggi</span><b>${eur(todayTot)}</b></div><div><span>Questa settimana</span><b>${eur(weekTot)}</b></div></div>`;
 
   renderAlerts(s0.categories);
-  const cats = s0.categories.filter((c) => c.total > 0 || c.budget > 0).sort((a, b) => b.total - a.total);
+  const cats = s.cats.filter((c) => c.total > 0 || c.budget > 0).sort((a, b) => b.total - a.total);
   $("home-cats").innerHTML = cats.length ? cats.map(catRow).join("") : `<li class="empty" style="display:block">Ancora nessuna spesa.</li>`;
 
   const rows = [...queue().map((e) => ({ ...e, queued: true })), ...(data.recent || [])].slice(0, 5);
@@ -815,6 +845,53 @@ $("tx-edit").addEventListener("click", () => {
   const note = $("tx-note").value.trim() || null;  // le note appena scritte passano nella modifica
   $("txdlg").close();
   openEdit({ ...c.t, note }, c.cats, c.editable, c.onDone, c.trip);
+});
+// "Sposta…": una spesa del mese va in un viaggio, una del viaggio torna fra le spese del mese (o in un altro viaggio)
+$("tx-move").addEventListener("click", async () => {
+  const c = txCtx; if (!c) return;
+  const t = c.t, fromTrip = c.trip || (t.queued ? t.trip : null);
+  if (!t.queued && !online) return toast("Per spostare una spesa serve il Mac acceso");
+  c.skipSave = true;
+  $("txdlg").close();
+  await saveNote(c);  // le note appena scritte non si perdono
+  if (!tripsCache.length || tripsCache.some((x) => !x.categories?.length)) await loadTripsCache();
+  const monthCats = () => (c.trip ? knownCats() : c.cats);
+  const tripCats = (name) => (tripsCache.find((x) => x.name === name)?.categories || []).map((x) => x.category);
+  const month = MONTHS[new Date((t.date || today()) + "T12:00").getMonth()];
+  const places = [...(fromTrip ? [["", `📅 Spese di ${month}`]] : []),
+    ...tripsCache.filter((x) => x.name !== fromTrip).map((x) => [x.name, `✈️ ${x.name}`])];
+  if (!places.length) return toast("Non hai viaggi: creane uno in Viaggi, poi potrai spostarci la spesa");
+  $("mv-text").textContent = `${t.description} · ${eur(t.amount)} · ${fmtDay(t.date)}. Data, importo e note restano uguali.`;
+  $("mv-where").innerHTML = places.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join("");
+  const fillCats = () => {
+    const to = $("mv-where").value;
+    const cats = to ? tripCats(to) : monthCats();
+    const same = cats.find((x) => lc(x) === lc(t.category)) || cats.find((x) => lc(x).includes(lc(t.category).slice(0, 4)));
+    $("mv-cat").innerHTML = cats.map((x) => `<option ${x === same ? "selected" : ""}>${esc(x)}</option>`).join("");
+    $("mv-ok").disabled = !cats.length;
+  };
+  $("mv-where").onchange = fillCats;
+  fillCats();
+  const dlg = $("movedlg");
+  dlg.returnValue = "";
+  dlg.showModal();
+  await new Promise((r) => (dlg.onclose = r));
+  if (dlg.returnValue !== "ok") return;
+  const to = $("mv-where").value || null, category = $("mv-cat").value;
+  const label = to ? `✈️ ${to}` : month;
+  if (t.queued) {  // ancora sul telefono: cambio direttamente la coda
+    setQueue(queue().map((e) => (e.id === t.id ? { ...e, trip: to || undefined, category, split: to ? 1 : e.split } : e)));
+    toast(`Spostata in ${label}`);
+    return c.onDone?.();
+  }
+  try {
+    const r = await api("/api/expenses/move", { method: "POST", body: { sheet: c.trip ? null : t.sheet, trip: c.trip || null,
+      row: t.row, expect: { description: t.description, amount: t.amount }, to_trip: to, category } });
+    toast(`Spostata in ${r.where || label}`);
+    loadTripsCache();
+  } catch (err) { return toast(failMsg(err)); }
+  refresh();
+  c.onDone?.();
 });
 $("tx-delete").addEventListener("click", () => {
   const c = txCtx; if (!c) return;
@@ -1520,17 +1597,19 @@ function renderMonth() {
     <div><span>Budget</span><b>${s.budget ? eurB(s.budget) : "—"}</b></div>
     <div><span>${!s.budget ? "Rimasto" : left >= 0 ? "Avanzo" : "Sforato"}</span><b class="${s.budget ? sign(left) : ""}">${s.budget ? eur(Math.abs(left)) : "—"}</b></div>`;
 
-  const withBudget = s.categories.filter((c) => c.total > 0 || c.budget > 0).sort((a, b) => b.total - a.total);
+  const withBudget = s.cats.filter((c) => c.total > 0 || c.budget > 0).sort((a, b) => b.total - a.total);
   $("month-cats").innerHTML = withBudget.length ? withBudget.map(catRow).join("") : `<li class="empty" style="display:block">Nessuna spesa né budget.</li>`;
 
-  const withSpend = s.categories.filter((c) => c.total > 0).sort((a, b) => b.total - a.total);
+  const withSpend = s.cats.filter((c) => c.total > 0).sort((a, b) => b.total - a.total);
   $("cat-pills").innerHTML = `<button data-cat="" class="${!catFilter ? "on" : ""}">Tutte</button>` +
     withSpend.map((c) => `<button data-cat="${esc(c.category)}" class="${catFilter && catFilter.toLowerCase() === c.category.toLowerCase() ? "on" : ""}">
       ${emoji(c.category)} ${esc(c.category)}<small>${eur0(c.total)}</small></button>`).join("");
 
   const canon = (c) => monthData.categories.find((x) => x.toLowerCase() === String(c || "").toLowerCase()) || c;
-  const list = txs.map((t) => ({ ...t, category: canon(t.category) }))
-    .filter((t) => !catFilter || (t.category || "").toLowerCase() === catFilter.toLowerCase());
+  // i filtri (senza affitto, viaggi, categorie scelte) valgono anche per l'elenco e i totali delle settimane;
+  // se tocchi apposta una categoria tolta, la vedi lo stesso
+  const keep = (t) => catFilter ? (t.category || "").toLowerCase() === catFilter.toLowerCase() : !isExcluded(t.category);
+  const list = txs.map((t) => ({ ...t, category: canon(t.category) })).filter(keep);
   const byWeek = {};
   list.forEach((t) => (byWeek[t.week || 0] ||= []).push(t));
   const weeks = Object.keys(byWeek).map(Number).sort((a, b) => b - a);
@@ -1542,8 +1621,8 @@ function renderMonth() {
     const tot = items.reduce((a, t) => a + t.amount, 0);
     return `<div class="group-head"><span>${w ? "Settimana " + w + weekRange(w) : "Senza data"}</span><span>${eur(tot)}</span></div>
       <div class="card group"><ul class="tx-list">${items.map((t) => { flat.push(t); return txRow(t, idx++); }).join("")}</ul></div>`;
-  }).join("") : `<p class="empty">Nessuna spesa${catFilter ? " in questa categoria" : ""}.</p>`;
-  const planned = (monthData.planned || []).filter((t) => !catFilter || (t.category || "").toLowerCase() === catFilter.toLowerCase());
+  }).join("") : `<p class="empty">Nessuna spesa${catFilter ? " in questa categoria" : s.label ? " fuori dai filtri" : ""}.</p>`;
+  const planned = (monthData.planned || []).filter(keep);
   if (planned.length) {
     $("month-list").insertAdjacentHTML(weeks.length ? "afterbegin" : "beforeend", `<div class="group-head"><span>🔁 Previsti · non ancora nei totali</span><span>${eur(planned.reduce((a, t) => a + t.amount, 0))}</span></div>
       <div class="card group"><ul class="tx-list">${planned.map((t, i) => `<li data-p="${i}" class="planned"><span class="emoji">${emoji(t.category)}</span>
@@ -1982,8 +2061,8 @@ function renderProposal(keepSaveInput = false) {
   $("carry-label").textContent = carry < 0 ? "Deficit mesi scorsi" : "Surplus mesi scorsi";
   $("carry-yes").textContent = carry < 0 ? "Sottrai" : "Aggiungi";
   $("carry-hint").textContent = !carry ? "Nessun surplus o deficit dai mesi conclusi."
-    : carry < 0 ? `Sei sotto di ${eur(-carry)}: se lo sottrai, questo mese spendi meno per recuperare. Puoi anche mettere una cifra più piccola.`
-    : `Ti sono avanzati ${eur(carry)}: puoi aggiungerli a quello che spendi oppure lasciarli da parte.`;
+    : carry < 0 ? `Nei mesi scorsi hai speso ${eur(-carry)} più del budget. Sottrai: questo mese puoi spendere ${eur(-carry)} in meno, così li recuperi. Ignora: non cambia niente. Puoi anche mettere una cifra più piccola.`
+    : `Nei mesi scorsi ti sono avanzati ${eur(carry)}. Aggiungi: questo mese puoi spenderli. Ignora: restano da parte.`;
 
   const save = saveEuro();
   if (!keepSaveInput) $("save-amount").value = saveFixed != null ? numIn(saveFixed) : numIn(Math.round(save));
@@ -2033,21 +2112,24 @@ function updatePropTotal() {
   vals.forEach((v, i) => document.querySelector(`[data-prop="${i}"]`)?.classList.toggle("diff", Math.abs(v - (typed[i] || 0)) >= 0.5));
   $("prop-total").innerHTML = `<div><span>Puoi spendere</span><b>${eurB(spendable)}</b></div>
     <div><span>Proposto (somma)</span><b>${eur0(proposed)}</b></div>
-    <div><span>Il tuo budget (somma)</span><b class="${-left > 0.5 ? "neg" : ""}">${eurB(assigned)}</b></div>
-    <div class="state ${left < -0.5 ? "neg" : ""}">${Math.abs(left) < 0.5 ? "✓ Tutto diviso" : left > 0 ? `Da dividere ${eurB(left)}` : `Sfori di ${eurB(-left)}`}</div>`;
+    <div><span>Il tuo budget (somma)</span><b class="${-left > 0.005 ? "neg" : ""}">${eurB(assigned)}</b></div>
+    <div class="state ${left < -0.005 ? "neg" : ""}">${Math.abs(left) < 0.005 ? "✓ Tutto diviso" : left > 0 ? `Da dividere ${eurB(left)}` : `Sfori di ${eurB(-left)}`}</div>`;
   // barra fissa in basso: mentre scrivi vedi subito quanto hai a disposizione e se sfori (e di quanto)
-  $("plan-bar").className = "plan-bar" + (left < -0.5 ? " neg" : Math.abs(left) < 0.5 ? " ok" : "");
+  $("plan-bar").className = "plan-bar" + (left < -0.005 ? " neg" : Math.abs(left) < 0.005 ? " ok" : "");
   $("plan-bar").innerHTML = `<div><small>Disponibile</small><b>${eurB(spendable)}</b></div>
     <div><small>Nelle categorie</small><b>${eurB(assigned)}</b></div>
-    <div class="pb-state"><b>${left < -0.5 ? `⚠️ Sfori di ${eurB(-left)}` : Math.abs(left) < 0.5 ? "✓ Tutto diviso" : `Restano ${eurB(left)}`}</b>
+    <div class="pb-state"><b>${left < -0.005 ? `⚠️ Sfori di ${eurB(-left)}` : Math.abs(left) < 0.005 ? "✓ Tutto diviso" : `Restano ${eurB(left)}`}</b>
       <small>${{ saving: "Salvo…", saved: "✓ Salvato", offline: "✓ Salvato sul telefono", error: "Non salvato" }[planSaved] || ""}</small></div>`;
 
   const month = budgetTarget?.label || "";
   renderBalance(month, assigned);
   const carryRow = !typedCarry() ? ""
     : `<li><span>${typedCarry() < 0 ? "Deficit mesi scorsi" : "Surplus mesi scorsi"}</span>
-       <b class="${useCarry ? sign(typedCarry()) : "off"}">${useCarry ? (typedCarry() < 0 ? "−" : "+") + eur0(Math.abs(typedCarry())) : "non contato"}</b></li>`;
+       <b class="${useCarry ? sign(typedCarry()) : "off"}">${useCarry ? (typedCarry() < 0 ? "−" : "+") + eurB(Math.abs(typedCarry())) : "non contato"}</b></li>`;
   const finalSave = save + (left > 0 ? left : 0);
+  // il deficit sottratto non è "speso": sono soldi che restano e coprono il buco dei mesi scorsi
+  const carryNote = !useCarry || !carry ? "" : carry < 0 ? ` In più recuperi ${eurB(-carry)} del deficit dei mesi scorsi.`
+    : ` Di questi, ${eurB(carry)} vengono dai mesi scorsi.`;
   $("plan-ladder").innerHTML = `<p class="big-label">Piano di ${esc(month)}</p>
     <ul class="ladder-rows">
       <li><span>Entrate</span><b>${eurB(base)}</b></li>
@@ -2055,9 +2137,9 @@ function updatePropTotal() {
       ${carryRow}
       <li class="total"><span>Puoi spendere</span><b class="${spendable < 0 ? "neg" : ""}">${eurB(spendable)}</b></li>
     </ul>
-    <div class="ladder-foot ${left < -0.5 ? "neg" : ""}">${base <= 0 ? "Inizia scrivendo le entrate al passo 1."
-      : Math.abs(left) < 0.5 ? `✓ Hai diviso tutto tra le categorie. Risparmi ${eur0(save)}.`
-      : left > 0 ? `Ti restano ${eurB(left)} da dividere tra le categorie. Se li lasci così, risparmi ${eurB(finalSave)}.`
+    <div class="ladder-foot ${left < -0.005 ? "neg" : ""}">${base <= 0 ? "Inizia scrivendo le entrate al passo 1."
+      : Math.abs(left) < 0.005 ? `✓ Hai diviso tutto tra le categorie. Risparmi ${eur0(save)}.${carryNote}`
+      : left > 0 ? `Ti restano ${eurB(left)} da dividere tra le categorie. Se li lasci così, risparmi ${eurB(finalSave)}.${carryNote}`
       : planOverIgnored ? `Le categorie superano di ${eurB(-left)} quello che puoi spendere (hai scelto di ignorarlo).`
       : `⚠️ Le categorie superano di ${eurB(-left)} quello che puoi spendere.
         <div class="over-actions"><button type="button" class="primary" id="over-fix">Aggiusta</button>
@@ -2708,8 +2790,8 @@ async function loadCatManage() {
     const sum = catManage.reduce((a, c) => a + (c.budget || 0), 0);
     $("cat-avail").hidden = avail == null;
     if (avail != null) {
-      $("cat-avail").className = "cat-avail" + (sum - avail > 0.5 ? " neg" : "");
-      $("cat-avail").textContent = sum - avail > 0.5 ? `⚠️ Puoi spendere ${eurB(avail)}, nelle categorie ci sono ${eurB(sum)}: sfori di ${eurB(sum - avail)}.`
+      $("cat-avail").className = "cat-avail" + (sum - avail > 0.005 ? " neg" : "");
+      $("cat-avail").textContent = sum - avail > 0.005 ? `⚠️ Puoi spendere ${eurB(avail)}, nelle categorie ci sono ${eurB(sum)}: sfori di ${eurB(sum - avail)}.`
         : `Puoi spendere ${eurB(avail)} · nelle categorie ${eurB(sum)} · restano ${eurB(avail - sum)}.`;
     }
   } catch (err) { $("cat-manage").innerHTML = `<li class="empty">${esc(failMsg(err))}</li>`; }
@@ -2763,8 +2845,8 @@ function editCategory(c, month, others) {
       if (avail == null) { $("cd-avail").textContent = ""; return; }
       const v = parseAmount($("cd-budget").value) || 0;
       const over = rest + v - avail;
-      $("cd-avail").classList.toggle("neg", over > 0.5);
-      $("cd-avail").textContent = over > 0.5
+      $("cd-avail").classList.toggle("neg", over > 0.005);
+      $("cd-avail").textContent = over > 0.005
         ? `⚠️ Con ${eurB(v)} sfori di ${eurB(over)}: puoi spendere ${eurB(avail)} e le altre categorie hanno già ${eurB(rest)}.`
         : `Puoi spendere ${eurB(avail)} · le altre categorie hanno ${eurB(rest)} · per questa restano ${eurB(Math.max(0, avail - rest))}.`;
     };

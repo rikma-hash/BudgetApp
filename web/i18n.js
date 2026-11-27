@@ -76,7 +76,10 @@ const EXACT = {
   "Ancora nessuna spesa.": "No expenses yet.", "Tocca + per aggiungere la prima spesa.": "Tap + to add your first expense.",
   "Questa spesa è ancora in attesa: la puoi modificare quando arriva sul Mac.": "This expense is still waiting: you can edit it once it reaches the Mac.",
   "nessun budget": "no budget", "Totale del viaggio · tocca per aprirlo": "Trip total · tap to open",
-  "Senza affitto": "Without rent", "Senza viaggi": "Without trips",
+  "Senza affitto": "Without rent", "Senza viaggi": "Without trips", "Filtra…": "Filter…", "Togli dai totali": "Leave out of totals",
+  "Le categorie spuntate non contano in speso, budget, settimana e Storico. Vale su questo telefono.": "Ticked categories don't count in spent, budget, week and History. Applies on this phone.",
+  "Contale tutte": "Count them all", "Fatto": "Done", "Sposta…": "Move…", "Sposta": "Move", "Sposta la spesa": "Move the expense", "Dove": "Where",
+  "Per spostare una spesa serve il Mac acceso": "To move an expense the Mac must be on",
   // storico: mesi nascosti · viaggi: elimina categoria · piano: soldi sul conto
   "Non contare questo mese nei totali": "Don't count this month in the totals", "Conta di nuovo questo mese nei totali": "Count this month in the totals again",
   "non contato nei totali": "not counted in the totals", "Conferma": "Confirm", "— lasciale senza categoria —": "— leave them without category —",

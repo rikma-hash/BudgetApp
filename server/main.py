@@ -568,6 +568,54 @@ def delete_expense(body: DeleteIn):
     return {"status": "deleted"}
 
 
+class MoveIn(BaseModel):
+    sheet: str | None = None    # da: spesa di un mese …
+    trip: str | None = None     # … oppure di un viaggio
+    row: int
+    expect: Expect
+    to_trip: str | None = None  # a: un viaggio (None = spese del mese, nel mese della sua data)
+    category: str = Field(min_length=1)
+
+
+def _move(wb, body: MoveIn) -> dict:
+    """Sposta una spesa tra il mese e un viaggio (o tra due viaggi): stessa data, descrizione, importo e note.
+    Tutto in un solo salvataggio: se qualcosa va storto il file non cambia."""
+    if bool(body.sheet) == bool(body.trip):
+        raise ValueError("Indica da dove spostare la spesa")
+    if body.trip and body.to_trip and T.clean_name(body.trip) == T.clean_name(body.to_trip):
+        raise ValueError("La spesa è già in questo viaggio: per cambiare categoria usa Modifica")
+    expect = body.expect.model_dump()
+    if body.trip:
+        src = T.get(wb, body.trip)
+        row = T._check(src, body.row, expect)
+        t = next(x for x in T.transactions(src) if x["row"] == row)
+    else:
+        if body.sheet not in wb.sheetnames:
+            raise ValueError("Mese non trovato")
+        src = wb[body.sheet]
+        row = X._check_row(src, body.row, expect)
+        t = next(x for x in X.transactions(src) if x["row"] == row)
+    day = dt.date.fromisoformat(t["date"]) if t["date"] else dt.date.today()
+    # prima tolgo, poi scrivo: così le righe non si spostano sotto i piedi
+    if body.trip:
+        T.delete_expense(wb, body.trip, row, expect)
+    else:
+        X.delete_expense(wb, body.sheet, row, expect)
+    if body.to_trip:
+        info = T.add_expense(wb, body.to_trip, day, t["description"], t["amount"], body.category, t["note"],
+                             new_category_budget=0.0)
+        return {**info, "where": "✈️ " + info["trip"]}
+    ws, _ = X.ensure_month(wb, day)
+    X.ensure_category(wb, ws, body.category.strip())
+    info = X.append_expense(wb, day, t["description"], t["amount"], body.category.strip(), t["note"])
+    return {**info, "where": info["sheet"]}
+
+
+@app.post("/api/expenses/move")
+def move_expense(body: MoveIn):
+    return {"status": "moved", **write(lambda wb: _move(wb, body))}
+
+
 # ---------- budget assistito ----------
 
 @app.get("/api/budget/proposal")

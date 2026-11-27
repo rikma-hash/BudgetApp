@@ -143,7 +143,9 @@ def insights(wb, suggester: Suggester) -> dict:
     year = X.year(wb)
     today = dt.date.today()
     current = X.MONTHS[today.month - 1]
-    closed = [m for m in year["months"] if m["month"] != current and m["spent"] > 0]
+    # mesi conclusi = né quello in corso né i futuri (che possono avere già spese, es. abbonamenti
+    # inseriti in automatico: contarli faceva sembrare risparmiati soldi di mesi non ancora vissuti)
+    closed = [m for m in year["months"] if not m["current"] and not m["future"] and m["spent"] > 0]
     saved_closed = round(sum(m["saved"] for m in closed), 2)
     income_closed = sum(m["income"] for m in closed)
 

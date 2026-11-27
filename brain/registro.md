@@ -172,3 +172,12 @@
 
 
 - Pubblicato per gli amici (`stabile` = a67f732): pagamenti che si ripetono (v47) e import da fogli/altri formati (v48).
+
+## 2026-11-27 · Correzioni dalla lista dell'utente (v49, per l'app dell'utente + amici)
+- **Risparmi sbagliati**: "Hai risparmiato finora" contava anche i mesi **futuri** che hanno già spese (abbonamenti inseriti in automatico): 3.618,78 € su 7 mesi invece di −48,72 € su 2 (Settembre +57,90, Ottobre −106,62). `advisor.insights`: mesi conclusi = né in corso né futuri.
+- **Sforo di pochi centesimi** non segnato: le soglie erano 0,5 € (Piano, Categorie, finestra categoria) → 0,005.
+- **Sottrai/Ignora**: i conti erano giusti, ma la frase "Se li lasci così, risparmi X" con Sottrai mostrava un risparmio più basso, come se il deficit si aggiungesse. Testi nuovi: spiegazione dei due pulsanti e "In più recuperi Y del deficit". Riporto mostrato coi centesimi.
+- **Home ≠ Storico a Mac spento**: lo Storico usava una copia del mese più vecchia della Home. `syncMonthCopy()` la aggiorna ogni volta che la Home arriva fresca. Probabile causa anche della spesa di Abbigliamento "sparita" (nel file non c'è: forse ancora in coda sul telefono o mai arrivata).
+- **Filtri**: ⚙︎ Filtra… per togliere qualsiasi categoria; valgono anche per spese e totali delle settimane nello Storico e per l'elenco categorie della Home.
+- **Sposta…** nella scheda della spesa: dal mese a un viaggio, dal viaggio al mese o tra viaggi (`POST /api/expenses/move`).
+- Provato su copia (porta 8766, 390 px): risparmi −48,72; filtri Svago+Varie 628,92 € uguale in Home e Storico (somma delle settimane); Sposta andata e ritorno con totale del mese invariato; Home/Storico uguali a Mac spento; sforo di 0,15 € segnato.
