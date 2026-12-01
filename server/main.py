@@ -613,6 +613,37 @@ def search(q: str, limit: int = 200):
     return {"q": q, "results": out[:limit], "count": len(out), "total": round(sum(t["amount"] for t in out), 2)}
 
 
+RATE_RE = re.compile(r"^Rata (\d+) di (\d+) · totale ([\d.,]+) €")
+
+
+@app.get("/api/installments")
+def installments_list():
+    """Spese divise in rate (dalla schermata ＋ "Dividi"): una riga per spesa, con rate pagate e prossima."""
+    with lock:
+        txs = X.history(workbook())
+    today = dt.date.today().isoformat()
+    groups: dict[tuple, dict] = {}
+    for t in txs:
+        m = RATE_RE.match(str(t.get("note") or ""))
+        if not m:
+            continue
+        k, n, total = int(m.group(1)), int(m.group(2)), m.group(3)
+        name = re.sub(rf"\s*\({k}/{n}\)$", "", t["description"])
+        g = groups.setdefault((name.casefold(), n, total), {"name": name, "category": t["category"], "count": n,
+                                                            "total": float(total.replace(".", "").replace(",", ".")),
+                                                            "rates": []})
+        g["rates"].append({"n": k, "date": t["date"], "amount": t["amount"], "sheet": t["sheet"]})
+    out = []
+    for g in groups.values():
+        g["rates"].sort(key=lambda r: r["n"])
+        paid = [r for r in g["rates"] if (r["date"] or "") <= today]
+        nxt = next((r for r in g["rates"] if (r["date"] or "") > today), None)
+        out.append({**g, "paid": len(paid), "paid_amount": round(sum(r["amount"] for r in paid), 2),
+                    "next": nxt, "done": nxt is None})
+    out.sort(key=lambda g: (g["done"], g["next"]["date"] if g["next"] else ""))
+    return {"items": out}
+
+
 class MoveIn(BaseModel):
     sheet: str | None = None    # da: spesa di un mese …
     trip: str | None = None     # … oppure di un viaggio

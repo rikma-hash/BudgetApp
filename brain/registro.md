@@ -203,3 +203,7 @@
 - **Surplus/deficit sul totale** dei mesi finiti (entrate − speso): Dicembre +32,32 € invece di −17,68 €; si aggiorna da solo, fisso solo se scritto a mano o nei mesi passati.
 - Categorie: la scritta spiega da dove viene "puoi spendere"; testi di Categorie, Abbonamenti e Pagamenti più corti.
 - Provato su copia: Piano di Dicembre 882,32 € (850 + 32,32), riporto riscritto nel file, abbonamenti 4, Categorie "restano 52,32 €".
+
+## 2026-12-01 · Spese a rate visibili in Categorie (v53)
+- L'utente non vedeva l'abbonamento palestra (6 rate da 16,50 €) tra i "Pagamenti che si ripetono": è una spesa divisa in rate, non una regola. Ora la scheda si chiama "Pagamenti che si ripetono e a rate" e mostra le spese a rate (`/api/installments`) con rate pagate e prossima; tocco = Storico con tutte le rate.
+- Provato su copia (390 px): "A rate · 99,00 € in 6 · pagate 1 di 6 · prossima 6 dic (16,50 €)"; tocco → 6 spese, 99,00 €.

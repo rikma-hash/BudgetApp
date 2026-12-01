@@ -2914,7 +2914,14 @@ async function loadRep() {
   catch (err) { $("rep-list").innerHTML = `<li class="empty" style="display:block">${esc(failMsg(err))}</li>`; return; }
   $("rep-list").innerHTML = repData.map((x, i) => `<li><button type="button" class="pick" data-i="${i}">
     <span class="emoji">${emoji(x.category)}</span><span class="name">${esc(x.name)}<small class="tag-sub">${eur(x.amount)} · ${esc(repEveryText(x))}${x.end !== "never" ? " · " + esc(repEndText(x)) : ""} · ${esc(x.next ? "prossima " + fmtShortDay(x.next) : "finito")}</small></span></button></li>`).join("")
-    || `<li class="empty" style="display:block">Nessuno. Nella schermata ＋ scegli "Si ripete".</li>`;
+    || "";
+  // spese divise in rate (＋ › Dividi): non si ripetono da sole, le rate sono già scritte nei mesi, ma qui si vedono insieme
+  let inst = [];
+  try { inst = (await api("/api/installments")).items || []; } catch {}
+  loadRep.inst = inst;
+  $("rep-list").innerHTML += inst.map((g, i) => `<li><button type="button" class="pick" data-inst="${i}">
+    <span class="emoji">${emoji(g.category)}</span><span class="name">${esc(g.name)}<small class="tag-sub">A rate · ${eur(g.total)} in ${g.count} · pagate ${g.paid} di ${g.count}${g.next ? ` · prossima ${fmtShortDay(g.next.date)} (${eur(g.next.amount)})` : " · finita"}</small></span></button></li>`).join("");
+  if (!repData.length && !inst.length) $("rep-list").innerHTML = `<li class="empty" style="display:block">Nessuno. Nella schermata ＋ scegli "Si ripete" o "Dividi su più mesi".</li>`;
 }
 async function openRule(x) {
   const res = await editRepeat(x, { rule: x });
@@ -2935,6 +2942,8 @@ async function openRule(x) {
 }
 $("rep-list").addEventListener("click", (e) => {
   const b = e.target.closest("button[data-i]"); if (b) openRule(repData[+b.dataset.i]);
+  const r = e.target.closest("button[data-inst]");  // spesa a rate: apro lo Storico con tutte le sue rate
+  if (r) { go("history"); $("hist-search").value = loadRep.inst[+r.dataset.inst].name; runSearch(); }
 });
 
 async function loadCatManage() {
