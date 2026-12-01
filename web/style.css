@@ -294,6 +294,7 @@ html, body { overflow-x: hidden; }
 .carry-box .hint { margin: 0 0 8px; }
 .carry-box .seg { margin-bottom: 4px; }
 .pills button.future:not(.on) { opacity: .55; }
+.pills button.past:not(.on) { opacity: .55; }
 .month-card.future { box-shadow: none; background: transparent; border: 1px dashed var(--line); }
 /* "Salva" sempre visibile in fondo alla schermata di inserimento */
 .sheet #save { position: sticky; bottom: calc(env(safe-area-inset-bottom) + 10px); box-shadow: 0 8px 24px rgb(0 0 0 / .18); z-index: 2; }
@@ -656,3 +657,4 @@ body.has-plan-bar { padding-bottom: calc(env(safe-area-inset-bottom) + 170px); }
 .imp-months .field span { display: flex; flex-direction: column; min-width: 0; }
 .imp-months .field small { color: var(--muted); font-size: 12px; }
 .imp-months select { font: inherit; font-weight: 600; background: var(--soft); color: var(--ink); border: 0; border-radius: 10px; padding: 9px 10px; max-width: 55%; }
+.pace-head.no-plan span { display: block; font-weight: 700; color: var(--ink); margin-bottom: 4px; }

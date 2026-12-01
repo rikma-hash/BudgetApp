@@ -81,7 +81,7 @@ async function api(path, opts = {}) {
   // Mac spento: le letture mostrano subito la copia salvata (e intanto riprovo in sottofondo), senza aspettare
   if (read && !online && !opts.fresh) {
     const cached = offLoad(path);
-    if (cached) { revalidate(path); return cached; }
+    if (cached) { revalidate(path); return rollCached(path, cached); }
   }
   // con il Mac spento la richiesta può restare appesa a lungo: dopo un po' si rinuncia (letture: copia salvata, modifiche: coda)
   const hasCopy = read && !!store.get(offKey(path), null);
@@ -96,7 +96,7 @@ async function api(path, opts = {}) {
     clearTimeout(timer);
     err.network = true;  // solo questi errori vogliono dire "il Mac non risponde"
     const cached = read ? offLoad(path) : null;
-    if (cached) { if (online) setOnline(false); revalidate(path); return cached; }
+    if (cached) { if (online) setOnline(false); revalidate(path); return rollCached(path, cached); }
     if (!read && !opts.noQueue && queueable(path)) {  // modifica a Mac spento: in coda, e la vedi già
       queueOp(path, opts.method, opts.body);
       if (online) setOnline(false);
@@ -109,6 +109,36 @@ async function api(path, opts = {}) {
   const value = await res.json();
   if (read) { offSave(path, value); if (!online || staleSince) { staleSince = null; setOnline(true); } }
   return value;
+}
+
+// Mac spento a cavallo di due mesi: le copie salvate dicono ancora "mese scorso" (Home, Storico, Piano restavano
+// su Novembre il 1° dicembre). Le porto sul mese del calendario, con le copie di quel mese se ci sono.
+function rollCached(path, v) {
+  const cal = MONTHS[new Date().getMonth()];
+  const copy = (p) => store.get(offKey(p), null)?.v;
+  try {
+    if (path === "/api/months" && v?.months && v.current && v.current !== cal) {
+      const idx = v.months.findIndex((x) => x.sheet === cal);
+      if (idx < 0 || idx < v.months.findIndex((x) => x.sheet === v.current)) return v;
+      const d = new Date(), nx = new Date(d.getFullYear(), d.getMonth() + 1, 1, 12);
+      return { ...v, current: cal, this: { label: cal, date: isoDay(new Date(d.getFullYear(), d.getMonth(), 1, 12)) },
+        next: { sheet: v.months[idx + 1]?.sheet || null, label: MONTHS[nx.getMonth()], date: isoDay(nx) },
+        months: v.months.map((x, i) => ({ ...x, future: i > idx })) };
+    }
+    if (path.startsWith("/api/state") && v?.summary?.sheet && v.summary.sheet !== cal && MONTHS.indexOf(v.summary.sheet) >= 0) {
+      const m = copy("/api/month?sheet=" + encodeURIComponent(cal));
+      const cats = copy("/api/categories?sheet=" + encodeURIComponent(cal));
+      if (!m && !cats) {  // del mese nuovo non ho niente: categorie del mese scorso, a zero
+        const list = v.summary.categories.map((c) => ({ category: c.category, budget: 0, total: 0, left: 0, weeks: [0, 0, 0, 0, 0] }));
+        return { ...v, today: today(), week: weekOf(today()), recent: [], summary: { sheet: cal, editable: true, categories: list, budget: 0, total: 0 } };
+      }
+      const summary = m ? m.summary : { sheet: cal, editable: true, income: cats.income, total: 0,
+        categories: cats.categories.map((c) => ({ category: c.category, budget: c.budget || 0, total: 0, left: c.budget || 0, weeks: [0, 0, 0, 0, 0] })),
+        budget: r2(cats.categories.reduce((a, c) => a + (c.budget || 0), 0)) };
+      return { ...v, today: today(), week: weekOf(today()), summary, recent: m ? m.transactions.slice(0, 30) : [] };
+    }
+  } catch {}
+  return v;
 }
 
 /** Riprova una lettura in sottofondo (una alla volta): appena il Mac risponde torno in linea e mando le modifiche. */
@@ -1105,12 +1135,16 @@ async function warmOffline() {
   const get = (path) => api(path).catch(() => null);
   try {
     const m = await api("/api/months");
-    for (const x of m.months.filter((x) => !x.future).slice(-6)) await get("/api/month?sheet=" + encodeURIComponent(x.sheet));
+    // anche il mese dopo: se il mese cambia a Mac spento, Home e Storico hanno già la sua copia
+    const nextIdx = m.months.findIndex((x) => x.future);
+    const keep = m.months.filter((x, i) => !x.future || i === nextIdx).slice(-7);
+    for (const x of keep) await get("/api/month?sheet=" + encodeURIComponent(x.sheet));
     await get("/api/year");
     await get("/api/insights");
     await get("/api/profile");
     const idx = m.months.findIndex((x) => x.sheet === m.current);
     const target = m.months.find((x, i) => x.editable && (idx < 0 || i >= idx));
+    if (m.months[nextIdx]) await get("/api/categories?sheet=" + encodeURIComponent(m.months[nextIdx].sheet));
     if (target) {
       const q = "?sheet=" + encodeURIComponent(target.sheet);
       await get("/api/budget/proposal?" + new URLSearchParams({ save_rate: 0, sheet: target.sheet }));
@@ -1833,18 +1867,21 @@ $("quiz-list").addEventListener("click", (e) => {
 async function loadBudget() {
   try {
     const m = await api("/api/months");
-    // mesi pianificabili: da quello in corso in poi (+ il prossimo se non esiste ancora)
+    // tutti i mesi col modello nuovo: quelli passati restano (più chiari) e si possono ancora guardare e cambiare
     const idx = m.months.findIndex((x) => x.sheet === m.current);
-    const opts = m.months.filter((x, i) => x.editable && (idx < 0 || i >= idx)).map((x) => ({ label: x.sheet, sheet: x.sheet }));
+    const opts = m.months.filter((x) => x.editable)
+      .map((x) => ({ label: x.sheet, sheet: x.sheet, past: idx >= 0 && m.months.indexOf(x) < idx }));
     // file nuovo: il mese in corso non esiste ancora, lo propongo per primo (si crea al salvataggio)
     if (!m.current && m.this && !opts.some((o) => o.label === m.this.label)) opts.unshift({ label: m.this.label, sheet: null, date: m.this.date });
     if (!m.next.sheet) opts.push({ label: m.next.label, sheet: null, date: m.next.date });
     loadBudget.opts = opts;
     loadBudget.months = m.months;
-    if (!budgetTarget || !opts.some((o) => o.label === budgetTarget.label)) budgetTarget = opts[0];
+    if (!budgetTarget || !opts.some((o) => o.label === budgetTarget.label)) budgetTarget = opts.find((o) => !o.past) || opts.at(-1);
     $("budget-pills").innerHTML = opts.map((o, i) =>
-      `<button data-i="${i}" class="${o.label === budgetTarget.label ? "on" : ""}">${esc(o.label)}</button>`).join("")
+      `<button data-i="${i}" class="${o.label === budgetTarget.label ? "on" : ""} ${o.past ? "past" : ""}">${esc(o.label)}</button>`).join("")
       + (opts.at(-1)?.sheet ? ADD_MONTH_PILL : "");
+    const on = $("budget-pills").querySelector("button.on");  // il mese scelto ben visibile, i passati a sinistra
+    if (on) $("budget-pills").scrollLeft = on.offsetLeft - 16;
     if (budgetMode === "cats") return loadCatManage();
     try { profile = await api("/api/profile"); } catch { profile = {}; }
     if (profile.quiz?.obiettivo != null && saveFixed == null && !loadBudget.saveSet) setSave(QUIZ[4].opts[profile.quiz.obiettivo][2], null);
@@ -2314,6 +2351,15 @@ function renderPace(p) {
     return { ...c, over, willOver, warn: over || willOver || c.used >= 0.8 };
   }).filter((c) => c.warn).sort((a, b) => b.used - a.used);
 
+  // mese senza budget per le spese di tutti i giorni (es. il 1° del mese, piano non ancora fatto): niente "0 € al giorno"
+  if (!daily.length) {
+    const noBudget = p.categories.filter((c) => c.total > 0 && !c.budget);
+    $("pace").innerHTML = `<div class="pace-head no-plan"><span>Non hai ancora diviso il budget di ${esc(p.sheet)}</span>
+      <small>Quando lo fai nel Piano, qui ti dico quanto puoi spendere al giorno e quali categorie stanno per finire.</small></div>
+      <button type="button" class="primary cta" data-open-plan>Fai il piano di ${esc(p.sheet)}</button>`
+      + (noBudget.length ? `<p class="hint">Finora hai speso ${eur(noBudget.reduce((a, c) => a + c.total, 0))} in categorie senza budget: ${noBudget.map((c) => esc(c.category)).join(", ")}.</p>` : "");
+    return;
+  }
   const head = `<div class="pace-head"><span>Per la vita di tutti i giorni puoi spendere</span>
     <b>${eur0(dailyLeft / daysLeft)} al giorno</b><small>${eur0(dailyLeft)} rimasti in ${daysLeft} giorni (senza affitto, abbonamenti e viaggi)</small></div>`;
   const detail = fold("📊", "Al giorno, categoria per categoria", `${daily.length} categorie`,
@@ -2333,6 +2379,14 @@ function renderPace(p) {
   $("pace").innerHTML = head + alerts + detail
     + (!p.reliable ? `<p class="hint">Dal giorno 7 ti dico anche dove arrivi a fine mese al ritmo attuale.</p>` : "");
 }
+
+document.addEventListener("click", (e) => {
+  if (!e.target.closest("[data-open-plan]")) return;
+  budgetTarget = null;  // il mese in corso
+  setBudgetMode("plan");
+  loadBudgetView();
+  window.scrollTo(0, 0);
+});
 
 function renderBudgetTips(list, pace) {
   $("btips-card").hidden = !list.length;

@@ -182,3 +182,10 @@
 - **Sposta…** nella scheda della spesa: dal mese a un viaggio, dal viaggio al mese o tra viaggi (`POST /api/expenses/move`).
 - Provato su copia (porta 8766, 390 px): risparmi −48,72; filtri Svago+Varie 628,92 € uguale in Home e Storico (somma delle settimane); Sposta andata e ritorno con totale del mese invariato; Home/Storico uguali a Mac spento; sforo di 0,15 € segnato.
 - **Pubblicata per gli amici** (ramo `stabile` = fb9e7ae): si aggiornano da soli entro 6 ore.
+
+## 2026-12-01 · Cambio mese a Mac spento, mesi passati nel Piano, Risparmi senza piano (v50)
+- **A Mac spento il 1° dicembre** l'app restava su Novembre (Home, Storico, Piano): le copie salvate erano del mese scorso. `rollCached()` le porta sul mese del calendario; `warmOffline` salva in anticipo anche il mese dopo.
+- **Piano**: tornano i mesi passati (Novembre), più chiari e modificabili. Prima si vedevano solo dal mese in corso in poi.
+- **Risparmi › mese in corso**: con il mese senza budget diceva "0 € al giorno · tutto sotto controllo". Ora spiega che il piano non c'è ancora, con il pulsante "Fai il piano".
+- Provato su copia (8766, 390 px): copie di Novembre + Mac spento → Dicembre ovunque; Novembre nel Piano; pulsante del piano.
+- Prossimo passo chiesto dall'utente: proposta per semplificare **Piano** e **Risparmi** (da mostrare prima di farla).
