@@ -12,7 +12,7 @@
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/static/icon-180.png">
 <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="/static/style.css?v=51">
+<link rel="stylesheet" href="/static/style.css?v=52">
 <script>
   try {
     const p = JSON.parse(localStorage.getItem("prefs") || "{}");
@@ -190,7 +190,7 @@
     <div id="bud-cats" class="stack" hidden>
       <div class="card">
         <h2>Le tue categorie</h2>
-        <p class="sub">Tocca una categoria per rinominarla, cambiarne il budget o eliminarla. Nome ed eliminazione valgono per tutti i mesi; il budget per il mese scelto sopra.</p>
+        <p class="sub">Tocca una categoria per cambiare nome, budget del mese scelto sopra, o eliminarla.</p>
         <p class="cat-avail" id="cat-avail" hidden></p>
         <ul class="cat-pick manage" id="cat-manage"></ul>
         <button type="button" class="secondary" id="cat-add">＋ Nuova categoria</button>
@@ -198,13 +198,13 @@
       </div>
       <div class="card">
         <h2>💳 Abbonamenti</h2>
-        <p class="sub">Accendi quelli che vuoi inserire in automatico: ogni mese, nel loro giorno, diventano da soli una spesa nella categoria Abbonamenti. Tocca il nome per modificarlo.</p>
+        <p class="sub">Quelli accesi diventano da soli una spesa in Abbonamenti, ogni mese nel loro giorno. Tocca il nome per cambiarlo.</p>
         <ul class="cat-pick manage subs" id="subs-list"></ul>
         <button type="button" class="secondary" id="subs-add">＋ Nuovo abbonamento</button>
       </div>
       <div class="card">
         <h2>🔁 Pagamenti che si ripetono</h2>
-        <p class="sub">Entrano da soli nel loro giorno (es. una tassa ogni 3 mesi). Li crei dalla schermata ＋ con "Si ripete". Tocca per cambiarli o fermarli: le spese già inserite restano.</p>
+        <p class="sub">Spese che entrano da sole (es. una tassa ogni 3 mesi). Si creano dal ＋ con "Si ripete".</p>
         <ul class="cat-pick manage subs" id="rep-list"></ul>
       </div>
     </div>
@@ -649,7 +649,7 @@
 </dialog>
 
 <div id="toast" role="status"></div>
-<script src="/static/i18n.js?v=51"></script>
-<script src="/static/app.js?v=51"></script>
+<script src="/static/i18n.js?v=52"></script>
+<script src="/static/app.js?v=52"></script>
 </body>
 </html>

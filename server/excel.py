@@ -687,13 +687,15 @@ def year(wb: openpyxl.Workbook, today: dt.date | None = None) -> dict:
 
 
 def carry_before(wb: openpyxl.Workbook, sheet: str) -> float:
-    """Surplus/deficit accumulato nei mesi prima di `sheet` (solo mesi già iniziati)."""
+    """Surplus/deficit di tutti i mesi conclusi prima di `sheet`, sul totale: entrate − speso
+    (come "Hai messo da parte" in Risparmi). Prima era budget − speso, che dava un deficit anche
+    quando nel complesso eri in positivo (es. Dicembre: −17,68 invece di +32,32)."""
     total = 0.0
     for m in year(wb)["months"]:
         if m["sheet"] == sheet:
             break
         if not m["future"] and not m["current"]:  # solo mesi conclusi
-            total += m["surplus"]
+            total += m["saved"]
     return round(total, 2)
 
 

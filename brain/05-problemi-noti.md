@@ -42,3 +42,7 @@ In un `<form method="dialog">` Invio preme il **primo** pulsante: era "Annulla" 
 - **Soluzione** (web v35): `warmOffline()` in app.js, 3 s dopo l'avvio e al rientro nell'app (al massimo ogni 10 min), scarica in sottofondo ultimi 6 mesi, anno, risparmi, profilo, piano/categorie/abbonamenti del primo mese pianificabile e fino a 10 viaggi, con gli **stessi percorsi** delle pagine (se cambia un percorso in una pagina, aggiornarlo anche qui). `OFF_MAX` 40 → 60.
 - Provato su copia del file vero a 390 px: memoria vuota, solo Home aperta, poi Mac "spento" → Storico (Novembre, Ottobre, Anno) e Piano con i numeri e l'avviso "si possono solo guardare".
 - Consiglio all'utente: usare sempre l'icona della Home, non Safari.
+
+## 2026-12-01 · profile.json rovinato (abbonamenti spariti, 10% da solo)
+- Due salvataggi del profilo nello stesso momento (iPhone + Mac) scrivevano lo stesso file temporaneo `profile.tmp`: il file è finito con una `}` in più. Da lì `/api/profile` e `/api/subscriptions` davano errore 500: abbonamenti spariti in Categorie, Piano senza le scelte (10% da parte messo da solo, scritta rossa "sfori di 85 €").
+- Riparato tenendo la parte valida (copia del file rotto nello scratchpad della sessione). Ora `_write_json` usa un lucchetto e un file temporaneo diverso per ogni scrittura; `_read_json` legge la parte valida di un file rovinato invece di andare in errore.

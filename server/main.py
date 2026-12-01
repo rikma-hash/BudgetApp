@@ -45,15 +45,29 @@ suggester = Suggester(DATA / "learned.json")
 _cache: dict = {"mtime": None, "wb": None}
 
 
+_json_lock = threading.Lock()  # due salvataggi insieme (es. profilo da iPhone e Mac) rovinavano il file
+
+
 def _read_json(path: Path, default):
-    return json.loads(path.read_text()) if path.exists() else default
+    if not path.exists():
+        return default
+    text = path.read_text()
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        # file rovinato da una vecchia scrittura doppia: tengo la parte valida all'inizio
+        try:
+            return json.JSONDecoder().raw_decode(text.strip())[0]
+        except json.JSONDecodeError:
+            return default
 
 
 def _write_json(path: Path, value) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(value, ensure_ascii=False, indent=1))
-    tmp.replace(path)
+    with _json_lock:
+        tmp = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")  # file temporaneo tutto suo
+        tmp.write_text(json.dumps(value, ensure_ascii=False, indent=1))
+        tmp.replace(path)
 
 
 def workbook():

@@ -1866,7 +1866,8 @@ $("budget-seg").addEventListener("click", (e) => {
 
 let budgetTarget = null;
 let proposalData = null;
-let saveRate = 10;          // % delle entrate di base
+let saveRate = 10;          // % delle entrate di base (solo per chi non ha mai scelto: il modello degli amici)
+let carryManual = false;    // surplus/deficit scritto a mano: non lo ricalcolo
 let saveFixed = null;       // importo scritto a mano (al posto della %)
 let useCarry = false;
 let propEdits = {};         // cifre cambiate a mano: restano anche se cambi entrate o risparmio
@@ -1942,7 +1943,8 @@ async function loadBudget() {
     const on = $("budget-pills").querySelector("button.on");  // il mese scelto ben visibile, i passati a sinistra
     if (on) $("budget-pills").scrollLeft = on.offsetLeft - 16;
     if (budgetMode === "cats") return loadCatManage();
-    try { profile = await api("/api/profile"); } catch { profile = {}; }
+    // se il profilo non arriva tengo quello che ho: prima diventava vuoto e il piano metteva il 10% da solo
+    try { profile = { ...(await api("/api/profile")), loaded: true }; } catch {}
     if (profile.quiz?.obiettivo != null && saveFixed == null && !loadBudget.saveSet) setSave(QUIZ[4].opts[profile.quiz.obiettivo][2], null);
     renderQuiz();
     loadBalance();
@@ -2016,7 +2018,7 @@ const saveEuro = () => saveFixed != null ? saveFixed : Math.round(typedBase() * 
 // salvate appena le cambi, così rientrando nell'app (o da un altro dispositivo) restano.
 function rememberPlan() {
   if (!budgetTarget) return;
-  profile.plan = { ...profile.plan, [budgetTarget.label]: { rate: saveRate, fixed: saveFixed, carry: useCarry, riporto: typedCarry() } };
+  profile.plan = { ...profile.plan, [budgetTarget.label]: { rate: saveRate, fixed: saveFixed, carry: useCarry, riporto: typedCarry(), manual: carryManual } };
   profile.plan_rate = saveRate;  // per i mesi mai toccati
   clearTimeout(rememberPlan.t);
   rememberPlan.t = setTimeout(() => api("/api/profile", { method: "PUT", body: { plan: profile.plan, plan_rate: profile.plan_rate } }).catch(() => {}), 600);
@@ -2066,23 +2068,27 @@ async function fetchProposal() {
   $("inc-personale").value = numIn(p.income.personale);
   $("inc-famiglia").value = numIn(p.income.famiglia);
   $("inc-altro").value = numIn(p.income.altro);
-  // riporto: quello già salvato nel mese, altrimenti il surplus/deficit dei mesi conclusi
-  const carry = p.carry_included ? p.income.riporto : p.carry;
-  $("inc-riporto").value = carry ? numIn(carry) : "";
-  setCarry(!!p.carry_included);
-  // scelte ricordate per questo mese; per un mese mai toccato vale l'ultima percentuale scelta
+  // surplus/deficit: da solo è il risultato di tutti i mesi conclusi (entrate − speso, sul totale) e si aggiorna;
+  // resta fisso solo nei mesi passati o se l'hai scritto tu a mano
   const saved = profile.plan?.[budgetTarget.label];
-  if (saved) {
-    setSave(saved.rate ?? saveRate, saved.fixed ?? null);
-    setCarry(!!saved.carry);
-    if (saved.carry && saved.riporto) $("inc-riporto").value = numIn(saved.riporto);
-  } else if (profile.plan_rate != null) setSave(profile.plan_rate, null);
+  carryManual = !!saved?.manual;
+  const fixedCarry = budgetTarget.past || carryManual;
+  const carry = !fixedCarry ? p.carry : p.carry_included ? p.income.riporto : (saved?.riporto ?? p.carry);
+  $("inc-riporto").value = carry ? numIn(carry) : "";
+  setCarry(saved ? !!saved.carry : !!p.carry_included);
+  // scelte ricordate per questo mese; per un mese mai toccato vale l'ultima percentuale scelta (niente se non la sai)
+  if (saved) setSave(saved.rate ?? 0, saved.fixed ?? null);
+  else setSave(profile.plan_rate ?? (profile.loaded ? saveRate : 0), null);
   const month = budgetTarget.label;
   $("step1-title").textContent = `Quanto ti entra a ${month}?`;
   $("prop-copy").textContent = `📋 Copia il budget di ${month} nei mesi dopo`;
   planSaved = "saved";
   setBudgetMode(budgetMode);
   renderProposal();
+  // il file ha ancora il riporto vecchio (es. calcolato prima sul mese scorso): lo aggiorno
+  if (!fixedCarry && useCarry && Math.abs((p.carry_included ? p.income.riporto : 0) - p.carry) > 0.005) {
+    planSaved = "saving"; rememberPlan(); scheduleSave(); updatePropTotal();
+  }
 }
 
 const typedBase = () => incItems ? incItems.reduce((a, i) => a + (i.amount || 0), 0)
@@ -2157,8 +2163,9 @@ function renderProposal(keepSaveInput = false) {
   $("carry-label").textContent = carry < 0 ? "Deficit mesi scorsi" : "Surplus mesi scorsi";
   $("carry-yes").textContent = carry < 0 ? "Sottrai" : "Aggiungi";
   $("carry-hint").textContent = !carry ? "Nessun surplus o deficit dai mesi conclusi."
-    : carry < 0 ? `Nei mesi scorsi hai speso ${eur(-carry)} più del budget. Sottrai: questo mese puoi spendere ${eur(-carry)} in meno, così li recuperi. Ignora: non cambia niente. Puoi anche mettere una cifra più piccola.`
-    : `Nei mesi scorsi ti sono avanzati ${eur(carry)}. Aggiungi: questo mese puoi spenderli. Ignora: restano da parte.`;
+    : (carry < 0 ? `Sommando tutti i mesi finiti hai speso ${eur(-carry)} più di quanto ti è entrato. Sottrai: questo mese puoi spendere ${eur(-carry)} in meno, così li recuperi. Ignora: non cambia niente.`
+    : `Sommando tutti i mesi finiti ti sono avanzati ${eur(carry)} (entrate meno spese). Aggiungi: questo mese puoi spenderli. Ignora: restano da parte.`)
+    + (carryManual ? " È la cifra che hai scritto tu." : " Si aggiorna da solo; se scrivi un'altra cifra resta la tua.");
 
   const save = saveEuro();
   if (!keepSaveInput) $("save-amount").value = saveFixed != null ? numIn(saveFixed) : numIn(Math.round(save));
@@ -2305,7 +2312,7 @@ $("prop-list").addEventListener("input", (e) => {
   scheduleSave();
 });
 ["inc-borsa", "inc-personale", "inc-famiglia", "inc-altro", "inc-riporto"].forEach((id) => $(id).addEventListener("input", () => { renderProposal(true); scheduleSave(); }));
-$("inc-riporto").addEventListener("input", rememberPlan);
+$("inc-riporto").addEventListener("input", () => { carryManual = true; rememberPlan(); });
 $("prop-use").addEventListener("click", () => {
   const { vals } = proposedValues();
   allRows().forEach((r, i) => { propEdits[r.category] = vals[i]; });
@@ -2948,8 +2955,13 @@ async function loadCatManage() {
     $("cat-avail").hidden = avail == null;
     if (avail != null) {
       $("cat-avail").className = "cat-avail" + (sum - avail > 0.005 ? " neg" : "");
-      $("cat-avail").textContent = sum - avail > 0.005 ? `⚠️ Puoi spendere ${eurB(avail)}, nelle categorie ci sono ${eurB(sum)}: sfori di ${eurB(sum - avail)}.`
-        : `Puoi spendere ${eurB(avail)} · nelle categorie ${eurB(sum)} · restano ${eurB(avail - sum)}.`;
+      // da dove viene "puoi spendere": entrate del mese (con surplus/deficit se lo conti) meno quello che metti da parte
+      const tot = r.income.total ?? r.income.base ?? 0, put = r2(tot - avail);
+      const rip = r.income.riporto || 0;
+      const why = `entrate ${eurB(r.income.base ?? tot)}${Math.abs(rip) > 0.005 ? ` ${rip > 0 ? "+" : "−"} ${eurB(Math.abs(rip))} ${rip > 0 ? "surplus" : "deficit"}` : ""}${put > 0.005 ? ` − ${eurB(put)} da mettere da parte` : ""}`;
+      $("cat-avail").textContent = sum - avail > 0.005
+        ? `⚠️ Le categorie (${eurB(sum)}) superano di ${eurB(sum - avail)} quello che puoi spendere: ${eurB(avail)} (${why}). Abbassane qualcuna o cambia il Piano.`
+        : `Puoi spendere ${eurB(avail)} (${why}) · nelle categorie ${eurB(sum)} · ${Math.abs(avail - sum) < 0.005 ? "✓ tutto diviso" : `restano ${eurB(avail - sum)}`}.`;
     }
   } catch (err) { $("cat-manage").innerHTML = `<li class="empty">${esc(failMsg(err))}</li>`; }
 }
@@ -2985,7 +2997,7 @@ $("cat-manage").addEventListener("click", async (e) => {
 function spendableFor(month, income) {
   if (!income) return null;
   const p = profile.plan?.[month];
-  const save = p?.fixed ?? Math.round((income.base || 0) * (p?.rate ?? profile.plan_rate ?? 10) / 100);
+  const save = p?.fixed ?? Math.round((income.base || 0) * (p?.rate ?? profile.plan_rate ?? 0) / 100);
   return (income.total ?? income.base ?? 0) - save;
 }
 

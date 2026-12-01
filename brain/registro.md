@@ -197,3 +197,9 @@
 - **Ricerca nello Storico**: `GET /api/search` (mesi + viaggi, senza accenti, anche per importo); a Mac spento cerca nelle copie salvate.
 - Provato su copia (8766, 390 px): righe del Piano leggibili, "consigliato" applica la cifra, Cambia apre le impostazioni; Risparmi +32,32 € Settembre–Novembre con 3 consigli in vista; ricerca "penny" 14 spese 448,61 €, "crêpes", "12,39", "cibo" (viaggio), a Mac spento dai dati salvati.
 - Non ancora pubblicato per gli amici (l'utente: "ci pensiamo dopo").
+
+## 2026-12-01 · Budget: abbonamenti, surplus sul totale, testi (v52)
+- **Abbonamenti spariti / 10% da solo / scritta rossa**: `data/profile.json` rovinato da due salvataggi insieme (vedi 05-problemi-noti). Riparato; scritture dei file json ora sicure.
+- **Surplus/deficit sul totale** dei mesi finiti (entrate − speso): Dicembre +32,32 € invece di −17,68 €; si aggiorna da solo, fisso solo se scritto a mano o nei mesi passati.
+- Categorie: la scritta spiega da dove viene "puoi spendere"; testi di Categorie, Abbonamenti e Pagamenti più corti.
+- Provato su copia: Piano di Dicembre 882,32 € (850 + 32,32), riporto riscritto nel file, abbonamenti 4, Categorie "restano 52,32 €".
