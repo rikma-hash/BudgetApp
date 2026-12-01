@@ -362,7 +362,7 @@ body.sheet-open .tabs { display: none; }
 .quiz summary .q-text { display: grid; flex: 1; }
 .quiz summary small { color: var(--muted); font-size: 13px; margin-top: 2px; }
 .quiz summary i { font-style: normal; font-size: 24px; color: var(--muted); transition: transform .2s; }
-.quiz[open] summary i { transform: rotate(90deg); }
+.quiz[open] > summary i { transform: rotate(90deg); }
 .quiz-q { padding-top: 14px; }
 .quiz-q p { margin: 0 0 8px; font-weight: 600; }
 .quiz-q .pills button.on { background: var(--accent); color: var(--accent-ink); }
@@ -425,7 +425,7 @@ body.sheet-open .tabs { display: none; }
 /* freccia ›: disegnata con i bordi, gira verso il basso quando la scheda è aperta */
 .fold summary > i, .quiz summary i { font-size: 0; width: 9px; height: 9px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted);
   transform: rotate(-45deg); margin-right: 4px; transition: transform .2s; flex: none; }
-.fold[open] summary > i, .quiz[open] summary i { transform: rotate(45deg); }
+.fold[open] summary > i, .quiz[open] > summary i { transform: rotate(45deg); }
 .m-bar { position: relative; display: flex; height: 8px; margin-top: 7px; background: var(--soft); border-radius: 99px; }
 .m-bar i { display: block; height: 100%; background: var(--good); }
 .m-bar i:first-child { border-radius: 99px 0 0 99px; }
@@ -554,14 +554,8 @@ body.sheet-open .tabs { display: none; }
 .toggle input:checked + i::after { transform: translateX(20px); }
 
 /* Piano: colonne "Proposto | Messo", totali a confronto, allarme sforamento */
-#prop-list li { grid-template-columns: 36px minmax(0, 1fr) auto 84px; gap: 0 8px; }
-#prop-list li.cols-head { padding: 0 0 4px; font-size: 12px; color: var(--muted); }
-#prop-list li.cols-head span:nth-child(3) { text-align: right; }
-#prop-list li.cols-head span:nth-child(4) { text-align: right; }
-#prop-list li + li.cols-head, #prop-list li.cols-head + li { border-top: 0; }
-#prop-list input { width: 84px; }
-#prop-list .real { text-align: right; font-size: 14px; color: var(--muted); font-variant-numeric: tabular-nums; }
-#prop-list .real.diff { color: var(--ink); font-weight: 600; }
+#prop-list li { grid-template-columns: 36px minmax(0, 1fr) 96px; gap: 0 10px; }
+#prop-list input { width: 96px; }
 #prop-total { display: grid; gap: 6px; justify-content: stretch; }
 #prop-total > div { display: flex; justify-content: space-between; gap: 12px; }
 #prop-total > div span { color: var(--muted); font-weight: 500; }
@@ -576,7 +570,7 @@ body.sheet-open .tabs { display: none; }
 #split-hint .split-months span { background: var(--soft); border-radius: 10px; padding: 5px 9px; font-size: 13px; }
 #split-hint .split-months b { color: var(--ink); }
 #prop-list .what { min-width: 0; }
-#prop-list .what b { overflow-wrap: anywhere; }
+#prop-list .what b { overflow-wrap: break-word; hyphens: auto; }
 .month-checks { list-style: none; margin: 4px 0 8px; padding: 0; max-height: 46vh; overflow-y: auto; }
 .month-checks li + li { border-top: 1px solid var(--line); }
 .month-checks .check { padding: 10px 0; }
@@ -658,3 +652,23 @@ body.has-plan-bar { padding-bottom: calc(env(safe-area-inset-bottom) + 170px); }
 .imp-months .field small { color: var(--muted); font-size: 12px; }
 .imp-months select { font: inherit; font-weight: 600; background: var(--soft); color: var(--ink); border: 0; border-radius: 10px; padding: 9px 10px; max-width: 55%; }
 .pace-head.no-plan span { display: block; font-weight: 700; color: var(--ink); margin-bottom: 4px; }
+
+/* Piano semplice (v51): riepilogo in alto, categorie, impostazioni del mese chiuse */
+.ladder.hero .big-num { color: var(--accent); }
+.ladder.hero .big-num.neg { color: var(--bad); }
+.sav-line { color: var(--muted); font-size: 14px; margin: 4px 0 8px; }
+.sav-line .text-btn { padding: 0; font-size: 14px; }
+.meta .pos { color: var(--good); font-weight: 600; }
+.meta .neg { font-weight: 600; }
+.month-settings h3 { font-size: 16px; margin: 18px 0 6px; }
+.month-settings > summary + h3 { margin-top: 14px; }
+.month-settings .quiz { margin-top: 16px; border-top: 1px solid var(--line); padding-top: 12px; }
+.month-settings .bal-card { margin-top: 14px; box-shadow: none; background: var(--soft); }
+.use-prop { background: none; border: 0; padding: 0; font: inherit; font-weight: 700; color: var(--accent); text-decoration: underline; cursor: pointer; }
+.sav-card #sav-months { margin-top: 10px; border-top: 1px solid var(--line); }
+#tips-more { margin-top: 8px; }
+/* ricerca nello Storico */
+.search { display: flex; align-items: center; gap: 8px; background: var(--card); box-shadow: var(--shadow); border-radius: 14px; padding: 0 12px; }
+.search input { flex: 1; min-width: 0; border: 0; background: none; font: inherit; font-size: 16px; padding: 12px 0; color: var(--ink); outline: none; }
+.search button { border: 0; background: none; color: var(--muted); font-size: 18px; padding: 4px; }
+.search-meta { font-size: 13px; color: var(--muted); margin: 6px 4px 0; }

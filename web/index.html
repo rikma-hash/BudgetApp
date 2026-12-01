@@ -12,7 +12,7 @@
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/static/icon-180.png">
 <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="/static/style.css?v=50">
+<link rel="stylesheet" href="/static/style.css?v=51">
 <script>
   try {
     const p = JSON.parse(localStorage.getItem("prefs") || "{}");
@@ -88,6 +88,13 @@
       <button data-mode="month" class="on">Mese</button>
       <button data-mode="year">Anno</button>
     </div>
+    <label class="search"><span aria-hidden="true">🔍</span>
+      <input id="hist-search" type="search" placeholder="Cerca una spesa (es. penny, mensa, 12,50)" autocomplete="off" enterkeyhint="search" aria-label="Cerca una spesa">
+      <button type="button" id="hist-search-x" aria-label="Cancella la ricerca" hidden>✕</button></label>
+    <div id="hist-search-res" hidden>
+      <p class="search-meta" id="search-meta"></p>
+      <div class="card group"><ul class="tx-list" id="search-list"></ul></div>
+    </div>
 
     <div id="hist-month">
       <div class="pills" id="month-pills"></div>
@@ -123,17 +130,23 @@
     <div id="bud-plan" class="stack">
 
 <div class="cols"><div class="col">
-    <div class="card bal-card" id="plan-balance" hidden role="button" tabindex="0"></div>
-    <div class="card ladder" id="plan-ladder"></div>
-
-    <details class="card quiz" id="plan-quiz">
-      <summary><span class="emoji">🎯</span><span class="q-text"><b>Rendi la proposta più tua</b><small id="quiz-state">5 domande veloci</small></span><i>›</i></summary>
-      <div id="quiz-list"></div>
-    </details>
-
+    <div class="card ladder hero" id="plan-ladder"></div>
 </div><div class="col">
     <div class="card step">
-      <h2><span class="num">1</span> <span id="step1-title">Quanto ti entra questo mese?</span></h2>
+      <h2>Dividi tra le categorie</h2>
+      <p class="sub">Scrivi quanto vuoi spendere in ogni categoria: si salva da solo. Sotto il nome c'è la cifra consigliata in base a quanto spendi di solito: toccala per usarla.</p>
+      <ul class="notes" id="prop-notes"></ul>
+      <ul class="budget-list" id="prop-list"></ul>
+      <button type="button" class="secondary" id="prop-use">✨ Usa i consigliati per tutte</button>
+      <button type="button" class="secondary" id="prop-add-new">＋ Nuova categoria</button>
+      <div class="total-bar" id="prop-total" hidden></div>
+      <button type="button" class="secondary" id="prop-copy">📋 Copia questo budget nei mesi dopo</button>
+    </div>
+
+    <details class="card month-settings quiz" id="plan-settings">
+      <summary><span class="emoji">⚙︎</span><span class="q-text"><b>Impostazioni del mese</b><small id="settings-state">Entrate, surplus/deficit, quanto mettere da parte</small></span><i>›</i></summary>
+
+      <h3 id="step1-title">Quanto ti entra questo mese?</h3>
       <div id="inc-fixed">
         <label class="field">🎓 Borsa di studio <input id="inc-borsa" inputmode="decimal" placeholder="0"></label>
         <label class="field">👤 Budget personale <input id="inc-personale" inputmode="decimal" placeholder="0"></label>
@@ -155,28 +168,21 @@
           <button type="button" data-use="0" class="on">Ignora</button>
         </div>
       </div>
-    </div>
 
-    <div class="card step">
-      <h2><span class="num">2</span> Quanto vuoi mettere da parte?</h2>
+      <h3>Quanto vuoi mettere da parte?</h3>
       <div class="pills" id="save-pills">
         <button data-rate="0">Niente</button><button data-rate="5">5%</button><button data-rate="10" class="on">10%</button>
         <button data-rate="15">15%</button><button data-rate="20">20%</button>
       </div>
       <label class="field">💰 Oppure scrivi quanto <input id="save-amount" inputmode="decimal" placeholder="0"></label>
       <div class="save-result" id="save-line"></div>
-    </div>
 
-    <div class="card step">
-      <h2><span class="num">3</span> Dividi tra le categorie</h2>
-      <p class="sub">Scrivi il tuo budget: si salva da solo. Accanto c'è la cifra che ti propongo in base a quanto spendi di solito.</p>
-      <ul class="notes" id="prop-notes"></ul>
-      <button type="button" class="secondary" id="prop-use">✨ Usa la proposta per tutte</button>
-      <ul class="budget-list" id="prop-list"></ul>
-      <button type="button" class="secondary" id="prop-add-new">＋ Nuova categoria</button>
-      <div class="total-bar" id="prop-total"></div>
-      <button type="button" class="secondary" id="prop-copy">📋 Copia questo budget nei mesi dopo</button>
-    </div>
+      <details class="quiz" id="plan-quiz">
+        <summary><span class="emoji">🎯</span><span class="q-text"><b>Rendi i consigli più tuoi</b><small id="quiz-state">5 domande veloci</small></span><i>›</i></summary>
+        <div id="quiz-list"></div>
+      </details>
+      <div class="card bal-card" id="plan-balance" hidden role="button" tabindex="0"></div>
+    </details>
 </div></div>
     </div>
     <div class="plan-bar" id="plan-bar" hidden></div>
@@ -206,31 +212,20 @@
     <div id="bud-sav" class="stack" hidden>
 
 <div class="cols"><div class="col">
-    <div class="hero card" id="sav-hero"></div>
+    <div class="hero card sav-card"><div id="sav-hero"></div><div id="sav-months"></div></div>
     <div class="card">
       <h2 id="pace-title">📅 Questo mese</h2>
       <div id="pace"></div>
     </div>
-    <div class="card" id="btips-card">
-      <h2>🎯 Consigli sul budget</h2>
-      <p class="sub">Categorie dove il budget non corrisponde a quanto spendi davvero.</p>
-      <div id="btips"></div>
-    </div>
 </div><div class="col">
-    <div class="card">
-      <h2>💡 Dove puoi risparmiare</h2>
-      <p class="sub">Tocca › per vedere i dettagli.</p>
+    <div class="card" id="improve-card">
+      <h2>💡 Cosa puoi migliorare</h2>
+      <p class="sub">I consigli più utili adesso. Tocca › per i dettagli.</p>
+      <div id="btips"></div>
       <div id="tips"></div>
+      <button type="button" class="secondary" id="tips-more" hidden></button>
       <button type="button" class="secondary" id="ask-advice" hidden>✨ Chiedi un consiglio a Claude</button>
       <div id="advice" class="advice" hidden></div>
-    </div>
-    <div class="card">
-      <h2>Mese per mese</h2>
-      <div id="sav-months"></div>
-    </div>
-    <div class="card">
-      <h2>Su cosa spendi di più</h2>
-      <div id="themes"></div>
     </div>
 </div></div>
     </div>
@@ -654,7 +649,7 @@
 </dialog>
 
 <div id="toast" role="status"></div>
-<script src="/static/i18n.js?v=50"></script>
-<script src="/static/app.js?v=50"></script>
+<script src="/static/i18n.js?v=51"></script>
+<script src="/static/app.js?v=51"></script>
 </body>
 </html>

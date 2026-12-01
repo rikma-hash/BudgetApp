@@ -78,7 +78,9 @@ const EXACT = {
   "nessun budget": "no budget", "Totale del viaggio · tocca per aprirlo": "Trip total · tap to open",
   "Senza affitto": "Without rent", "Senza viaggi": "Without trips", "Filtra…": "Filter…", "Togli dai totali": "Leave out of totals",
   "Le categorie spuntate non contano in speso, budget, settimana e Storico. Vale su questo telefono.": "Ticked categories don't count in spent, budget, week and History. Applies on this phone.",
-  "Contale tutte": "Count them all", "Fatto": "Done", "Sposta…": "Move…", "Sposta": "Move", "Sposta la spesa": "Move the expense", "Dove": "Where",
+  "Contale tutte": "Count them all", "Impostazioni del mese": "Month settings", "Dividi tra le categorie": "Split into categories",
+  "Cosa puoi migliorare": "What you can improve", "Cambia": "Change", "✨ Usa i consigliati per tutte": "✨ Use the suggestions for all",
+  "Quanto vuoi mettere da parte?": "How much do you want to set aside?", "Rendi i consigli più tuoi": "Make the suggestions yours", "Fatto": "Done", "Sposta…": "Move…", "Sposta": "Move", "Sposta la spesa": "Move the expense", "Dove": "Where",
   "Per spostare una spesa serve il Mac acceso": "To move an expense the Mac must be on",
   // storico: mesi nascosti · viaggi: elimina categoria · piano: soldi sul conto
   "Non contare questo mese nei totali": "Don't count this month in the totals", "Conta di nuovo questo mese nei totali": "Count this month in the totals again",

@@ -189,3 +189,11 @@
 - **Risparmi › mese in corso**: con il mese senza budget diceva "0 € al giorno · tutto sotto controllo". Ora spiega che il piano non c'è ancora, con il pulsante "Fai il piano".
 - Provato su copia (8766, 390 px): copie di Novembre + Mac spento → Dicembre ovunque; Novembre nel Piano; pulsante del piano.
 - Prossimo passo chiesto dall'utente: proposta per semplificare **Piano** e **Risparmi** (da mostrare prima di farla).
+
+## 2026-12-01 · Piano e Risparmi semplificati, ricerca nello Storico (v51)
+- Richiesta: "l'app è molto confusionaria". Proposta disegnata e approvata dall'utente per **Piano** e **Risparmi**.
+- **Piano**: riepilogo unico in alto (puoi spendere, barra, avanzano/sfori), categorie con "consigliato X" tappabile al posto della colonna Proposto, impostazioni del mese (entrate, deficit, da parte, quiz, conto) chiuse in una scheda. Barra fissa solo quando il riepilogo non si vede.
+- **Risparmi**: Finora (con i mesi) · Questo mese · Cosa puoi migliorare (max 3 consigli + "Mostra altri").
+- **Ricerca nello Storico**: `GET /api/search` (mesi + viaggi, senza accenti, anche per importo); a Mac spento cerca nelle copie salvate.
+- Provato su copia (8766, 390 px): righe del Piano leggibili, "consigliato" applica la cifra, Cambia apre le impostazioni; Risparmi +32,32 € Settembre–Novembre con 3 consigli in vista; ricerca "penny" 14 spese 448,61 €, "crêpes", "12,39", "cibo" (viaggio), a Mac spento dai dati salvati.
+- Non ancora pubblicato per gli amici (l'utente: "ci pensiamo dopo").

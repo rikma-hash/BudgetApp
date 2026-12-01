@@ -1563,9 +1563,69 @@ async function loadHistory(opts = {}) {
 function setHistMode(mode) {
   histMode = mode;
   document.querySelectorAll("#history-seg button").forEach((b) => b.classList.toggle("on", b.dataset.mode === mode));
-  $("hist-month").hidden = mode !== "month";
-  $("hist-year").hidden = mode !== "year";
+  const searching = !!searchQ();
+  $("hist-month").hidden = searching || mode !== "month";
+  $("hist-year").hidden = searching || mode !== "year";
 }
+
+// ---------- ricerca: tra tutte le spese, dei mesi e dei viaggi ----------
+const searchQ = () => $("hist-search").value.trim();
+let searchRows = [];
+const foldTxt = (x) => String(x || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+// a Mac spento: cerco nelle copie dei mesi e dei viaggi salvate sul telefono
+function searchOffline(q) {
+  const words = foldTxt(q).split(/\s+/).filter(Boolean);
+  const num = parseAmount(q);
+  const out = [];
+  for (const key of offAll()) {
+    const v = store.get(key, null)?.v;
+    const list = key.startsWith("api:/api/month?") ? (v?.transactions || []).filter((t) => !t.trip)
+      : key.startsWith("api:/api/trip?") ? (v?.transactions || []) : [];
+    for (const t of list) {
+      const hay = foldTxt(`${t.description} ${t.category} ${t.note || ""} ${t.trip || ""}`);
+      if (words.every((w) => hay.includes(w)) || (num && Math.abs(t.amount - num) < 0.005)) out.push(t);
+    }
+  }
+  const seen = new Set();
+  const uniq = out.filter((t) => { const k = `${t.sheet || t.trip}|${t.row}`; return !seen.has(k) && seen.add(k); });
+  uniq.sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")));
+  return { results: uniq, count: uniq.length, total: r2(uniq.reduce((a, t) => a + t.amount, 0)), offline: true };
+}
+async function runSearch() {
+  const q = searchQ();
+  $("hist-search-x").hidden = !q;
+  $("hist-search-res").hidden = !q;
+  setHistMode(histMode);
+  if (!q) return;
+  let r;
+  try { r = online ? await api("/api/search?q=" + encodeURIComponent(q), { timeout: 6000 }) : searchOffline(q); }
+  catch { r = searchOffline(q); }
+  if (q !== searchQ()) return;  // nel frattempo hai scritto altro
+  const queued = queue().filter((e) => foldTxt(`${e.description} ${e.category}`).includes(foldTxt(q))).map((e) => ({ ...e, queued: true }));
+  searchRows = [...queued, ...r.results].map((t) => ({ ...t, origNote: t.note ?? null, note: [t.trip && !t.sheet ? "✈️ " + t.trip : "", t.note].filter(Boolean).join(" · ") || null }));
+  const n = searchRows.length;
+  $("search-meta").textContent = n ? `${n} ${n === 1 ? "spesa" : "spese"} · ${eur(searchRows.reduce((a, t) => a + t.amount, 0))}${r.offline ? " · cercate tra i dati salvati sul telefono" : ""}${r.count > r.results.length ? ` · mostro le ultime ${r.results.length}` : ""}`
+    : `Nessuna spesa trovata per "${q}".`;
+  $("search-list").parentElement.hidden = !n;
+  $("search-list").innerHTML = searchRows.map((t, i) => txRow(t, i)).join("");
+}
+$("hist-search").addEventListener("input", () => { clearTimeout(runSearch.t); runSearch.t = setTimeout(runSearch, 250); });
+$("hist-search").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); e.target.blur(); } });
+$("hist-search-x").addEventListener("click", () => { $("hist-search").value = ""; runSearch(); });
+$("search-list").addEventListener("click", async (e) => {
+  const li = e.target.closest("li[data-i]"); if (!li) return;
+  const t = searchRows[+li.dataset.i];
+  const again = () => runSearch();
+  const tripName = !t.sheet && !t.queued ? t.trip : null;
+  if (tripName) {
+    const cats = (tripsCache.find((x) => x.name === tripName)?.categories || []).map((c) => c.category);
+    return openDetail({ ...t, note: t.origNote }, cats, true, again, tripName);
+  }
+  const m = monthsInfo?.months?.find((x) => x.sheet === t.sheet);
+  let cats = knownCats();
+  try { cats = (await api("/api/month?sheet=" + encodeURIComponent(t.sheet))).categories; } catch {}
+  openDetail({ ...t, note: t.origNote }, cats, m ? m.editable : true, again);
+});
 $("history-seg").addEventListener("click", (e) => {
   const b = e.target.closest("button[data-mode]"); if (!b) return;
   setHistMode(b.dataset.mode);
@@ -1786,8 +1846,7 @@ function setBudgetMode(mode) {
   budgetMode = mode;
   document.querySelectorAll("#budget-seg button").forEach((b) => b.classList.toggle("on", b.dataset.mode === mode));
   $("bud-plan").hidden = mode !== "plan";
-  $("plan-bar").hidden = mode !== "plan" || !proposalData;
-  document.body.classList.toggle("has-plan-bar", !$("plan-bar").hidden);
+  showPlanBar();
   $("bud-cats").hidden = mode !== "cats";
   $("bud-sav").hidden = mode !== "sav";
   $("budget-pills").hidden = mode === "sav";
@@ -2120,13 +2179,13 @@ function renderProposal(keepSaveInput = false) {
   // due colonne: la cifra proposta (riferimento) e il tuo budget (si scrive qui e si salva da solo)
   const yours = yourValues();
   $("prop-use").hidden = !rows.length;
-  $("prop-list").innerHTML = `<li class="cols-head"><span></span><span></span><span>Proposto</span><span>Il tuo</span></li>` + rows.map((r, i) => {
+  // una riga per categoria: nome, sotto la cifra consigliata (tocca per usarla) o com'è di solito, a destra il tuo budget
+  $("prop-list").innerHTML = rows.map((r, i) => {
     const hintTxt = r.kind === "nuova" ? "nuova · si crea quando si salva" : r.kind === "fissa" ? "spesa fissa"
       : r.avg ? `di solito ${eur0(r.avg)}` : "nessuno storico";
     const tuned = r.kind === "variabile" && quizFactor(r.category) !== 1 ? " · 🎯" : "";
     return `<li><span class="emoji">${emoji(r.category)}</span>
-      <div class="what"><b>${esc(r.category).replace(/\//g, "/<wbr>")}</b><span>${hintTxt}${r.months_over >= 2 ? " · spesso sforata" : ""}${tuned}</span></div>
-      <span class="real" data-prop="${i}">${eur0(vals[i])}</span>
+      <div class="what"><b>${esc(r.category).replace(/\//g, "/<wbr>")}</b><span data-prop="${i}" data-base="${esc(hintTxt + (r.months_over >= 2 ? " · spesso sforata" : "") + tuned)}"></span></div>
       <input data-i="${i}" inputmode="decimal" value="${numIn(yours[i])}" aria-label="Budget ${esc(r.category)}"></li>`;
   }).join("");
   $("prop-add-new").hidden = rows.length >= 15;
@@ -2145,8 +2204,13 @@ function updatePropTotal() {
   const left = spendable - assigned;
   const { vals } = proposedValues();
   const proposed = vals.reduce((a, b) => a + b, 0);
-  // colonna "Proposto": evidenzio quando il tuo budget è diverso
-  vals.forEach((v, i) => document.querySelector(`[data-prop="${i}"]`)?.classList.toggle("diff", Math.abs(v - (typed[i] || 0)) >= 0.5));
+  // sotto ogni categoria: se il tuo budget è diverso dal consiglio, "consigliato X" (tocca per usarlo)
+  vals.forEach((v, i) => {
+    const el = document.querySelector(`[data-prop="${i}"]`); if (!el) return;
+    el.innerHTML = Math.abs(v - (typed[i] || 0)) >= 0.5
+      ? `consigliato <button type="button" class="use-prop" data-use-prop="${i}">${eur0(v)}</button>` : esc(el.dataset.base);
+  });
+  void proposed;
   $("prop-total").innerHTML = `<div><span>Puoi spendere</span><b>${eurB(spendable)}</b></div>
     <div><span>Proposto (somma)</span><b>${eur0(proposed)}</b></div>
     <div><span>Il tuo budget (somma)</span><b class="${-left > 0.005 ? "neg" : ""}">${eurB(assigned)}</b></div>
@@ -2167,16 +2231,21 @@ function updatePropTotal() {
   // il deficit sottratto non è "speso": sono soldi che restano e coprono il buco dei mesi scorsi
   const carryNote = !useCarry || !carry ? "" : carry < 0 ? ` In più recuperi ${eurB(-carry)} del deficit dei mesi scorsi.`
     : ` Di questi, ${eurB(carry)} vengono dai mesi scorsi.`;
-  $("plan-ladder").innerHTML = `<p class="big-label">Piano di ${esc(month)}</p>
-    <ul class="ladder-rows">
-      <li><span>Entrate</span><b>${eurB(base)}</b></li>
-      <li><span>Da mettere da parte</span><b>−${eur0(save)}</b></li>
-      ${carryRow}
-      <li class="total"><span>Puoi spendere</span><b class="${spendable < 0 ? "neg" : ""}">${eurB(spendable)}</b></li>
-    </ul>
-    <div class="ladder-foot ${left < -0.005 ? "neg" : ""}">${base <= 0 ? "Inizia scrivendo le entrate al passo 1."
+  void carryRow;
+  const parts = [`entrate ${eurB(base)}`, useCarry && carry ? `${carry < 0 ? "deficit −" : "surplus +"}${eurB(Math.abs(carry))}` : "",
+    save ? `da parte −${eur0(save)}` : ""].filter(Boolean);
+  $("settings-state").textContent = capFirst(parts.join(" · "));
+  const pct = spendable > 0 ? Math.min(100, (assigned / spendable) * 100) : 100;
+  const status = left < -0.005 ? `<span class="neg">sfori di ${eurB(-left)}</span>` : Math.abs(left) < 0.005 ? `<span class="pos">✓ tutto diviso</span>`
+    : `<span class="pos">avanzano ${eurB(left)}</span>`;
+  $("plan-ladder").innerHTML = `<p class="big-label">A ${esc(month)} puoi spendere</p>
+    <div class="big-num ${spendable < 0 ? "neg" : ""}">${eurB(spendable)}</div>
+    <p class="sav-line">${capFirst(parts.join(" · "))} · <button type="button" class="text-btn" data-open-settings>Cambia</button></p>
+    <div class="progress"><i class="${left < -0.005 ? "over" : ""}" style="width:${pct}%"></i></div>
+    <div class="meta"><span>Nelle categorie ${eurB(assigned)}</span>${status}</div>
+    <div class="ladder-foot ${left < -0.005 ? "neg" : ""}">${base <= 0 ? "Inizia scrivendo le entrate del mese: tocca Cambia."
       : Math.abs(left) < 0.005 ? `✓ Hai diviso tutto tra le categorie. Risparmi ${eur0(save)}.${carryNote}`
-      : left > 0 ? `Ti restano ${eurB(left)} da dividere tra le categorie. Se li lasci così, risparmi ${eurB(finalSave)}.${carryNote}`
+      : left > 0 ? `Se non li metti in nessuna categoria, a fine mese risparmi ${eurB(finalSave)}.${carryNote}`
       : planOverIgnored ? `Le categorie superano di ${eurB(-left)} quello che puoi spendere (hai scelto di ignorarlo).`
       : `⚠️ Le categorie superano di ${eurB(-left)} quello che puoi spendere.
         <div class="over-actions"><button type="button" class="primary" id="over-fix">Aggiusta</button>
@@ -2207,6 +2276,28 @@ $("plan-ladder").addEventListener("click", (e) => {
   toast(still > 0.5 ? `Ho abbassato le variabili, ma le spese fisse superano ancora di ${eur0(still)}` : "✓ Categorie aggiustate: rientri in quello che puoi spendere");
 });
 
+$("prop-list").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-use-prop]"); if (!b) return;
+  const i = +b.dataset.useProp, v = proposedValues().vals[i];
+  const inp = document.querySelector(`#prop-list input[data-i="${i}"]`);
+  inp.value = numIn(v);
+  propEdits[allRows()[i].category] = v;
+  updatePropTotal();
+  scheduleSave();
+});
+$("plan-ladder").addEventListener("click", (e) => {
+  if (!e.target.closest("[data-open-settings]")) return;
+  $("plan-settings").open = true;
+  $("plan-settings").scrollIntoView({ behavior: "smooth", block: "start" });
+});
+// la barra fissa in basso compare solo quando il riepilogo in alto non si vede (così non c'è due volte)
+var ladderSeen = new IntersectionObserver(([en]) => { ladderSeen.visible = en.isIntersecting; showPlanBar(); });
+ladderSeen.visible = true;
+ladderSeen.observe($("plan-ladder"));
+function showPlanBar() {
+  $("plan-bar").hidden = budgetMode !== "plan" || !proposalData || view !== "budget" || (ladderSeen?.visible ?? true);
+  document.body.classList.toggle("has-plan-bar", !$("plan-bar").hidden);
+}
 $("prop-list").addEventListener("input", (e) => {
   const inp = e.target.closest("input[data-i]"); if (!inp) return;
   propEdits[allRows()[+inp.dataset.i].category] = parseAmount(inp.value) || 0;
@@ -2275,6 +2366,17 @@ async function savePlan() {
 
 // ================= RISPARMI =================
 
+// "Cosa puoi migliorare": al massimo 3 consigli in vista (prima quelli sul budget), gli altri dietro "Mostra altri"
+function limitTips(showAll = false) {
+  const all = [...$("btips").children, ...$("tips").children].filter((x) => x.matches(".fold"));
+  all.forEach((x, k) => (x.hidden = !showAll && k >= 3));
+  const more = all.length - 3;
+  $("tips-more").hidden = showAll || more <= 0;
+  $("tips-more").textContent = `Mostra altri ${more} consigli`;
+  $("tips").querySelectorAll(".empty").forEach((x) => (x.hidden = all.length > 0));
+}
+$("tips-more").addEventListener("click", () => limitTips(true));
+
 async function loadSavings() {
   try { renderSavings(await api("/api/insights")); }
   catch (err) { $("sav-hero").innerHTML = `<p class="big-label">${esc(failMsg(err))}</p>`; }
@@ -2297,10 +2399,15 @@ const miniBars = (rows, cls = "") => {
 
 function renderSavings(i) {
   insightsData = i;
-  $("sav-hero").innerHTML = `<p class="big-label">${i.saved_closed >= 0 ? "Hai risparmiato finora" : "Finora sei in rosso di"}</p>
-    <div class="big-num ${i.saved_closed < 0 ? "neg" : ""}">${eur(Math.abs(i.saved_closed))}</div>
-    <div class="meta"><span>Media ${eur(i.avg_saved)} al mese</span><span>${Math.round(i.saving_rate * 100)}% delle entrate</span></div>
-    <p class="hint">Contano solo i mesi conclusi.</p>`;
+  // 1 · Finora: un numero, una frase, e sotto i mesi uno per uno
+  const closed = i.months.filter((m) => (i.closed_months || []).includes(m.sheet));
+  const inc = closed.reduce((a, m) => a + m.income, 0), spent = closed.reduce((a, m) => a + m.spent, 0);
+  const span = closed.length ? (closed.length === 1 ? closed[0].month : `${closed[0].month}–${closed.at(-1).month}`) : "";
+  $("sav-hero").innerHTML = !closed.length
+    ? `<p class="big-label">Finora</p><p class="hint">Quando finisce il primo mese qui vedi quanto hai messo da parte.</p>`
+    : `<p class="big-label">${i.saved_closed >= 0 ? "Hai messo da parte" : "Sei in rosso di"} · ${esc(span)}</p>
+    <div class="big-num ${i.saved_closed < 0 ? "neg" : ""}">${i.saved_closed >= 0 ? "+" : "−"}${eur(Math.abs(i.saved_closed))}</div>
+    <p class="sav-line">Ti sono entrati ${eur0(inc)}, ne hai spesi ${eur0(spent)}${closed.length > 1 ? ` · in media ${i.avg_saved >= 0 ? "+" : "−"}${eur0(Math.abs(i.avg_saved))} al mese` : ""}.</p>`;
 
   renderPace(i.pace);
   renderBudgetTips(i.budget_tips || [], i.pace);
@@ -2316,7 +2423,7 @@ function renderSavings(i) {
   }).join("") || `<p class="empty">Servono almeno un paio di mesi di spese per i consigli.</p>`;
 
   // mese per mese (si apre e carica le categorie di quel mese)
-  const all = i.months.filter((m) => !m.future);
+  const all = closed;  // il mese in corso sta in "Questo mese"
   $("sav-months").innerHTML = [...all].reverse().map((m) => {
     const now = m.month === i.current_month;
     // barra: speso rispetto alle entrate; la parte oltre le entrate è rossa
@@ -2331,10 +2438,7 @@ function renderSavings(i) {
       : `<div class="fold-static">${head}</div>`;
   }).join("");
 
-  // su cosa spendi di più
-  $("themes").innerHTML = i.themes.map((t) => fold(emoji(t.theme), esc(t.theme), `${eur0(t.monthly)}/mese · ${t.per_month_count.toLocaleString(LOCALE)} spese al mese`,
-    `<ul class="f-items">${(t.items || []).map((x) => `<li><span>${esc(x.name)}</span><small>${x.count > 1 ? x.count + " volte" : "1 volta"}</small><b>${eur(x.total)}</b></li>`).join("")}</ul>
-     ${(t.months || []).length > 1 ? miniBars(t.months.map((m) => ({ label: m.sheet, value: m.total }))) : ""}`)).join("");
+  limitTips();
 }
 
 function renderPace(p) {
@@ -2389,7 +2493,6 @@ document.addEventListener("click", (e) => {
 });
 
 function renderBudgetTips(list, pace) {
-  $("btips-card").hidden = !list.length;
   $("btips").innerHTML = list.map((b, idx) => {
     const n = b.months.length;
     const sub = b.kind === "alza"

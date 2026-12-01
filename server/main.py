@@ -568,6 +568,37 @@ def delete_expense(body: DeleteIn):
     return {"status": "deleted"}
 
 
+def _fold(text) -> str:
+    """Minuscolo e senza accenti, per cercare "cafe" e trovare "Café"."""
+    import unicodedata
+    return "".join(c for c in unicodedata.normalize("NFD", str(text or "").casefold()) if unicodedata.category(c) != "Mn")
+
+
+@app.get("/api/search")
+def search(q: str, limit: int = 200):
+    """Cerca tra tutte le spese (mesi e viaggi): descrizione, categoria, note; un numero cerca anche l'importo."""
+    words = _fold(q).split()
+    if not words:
+        return {"q": q, "results": [], "total": 0, "count": 0}
+    num = None
+    try:
+        num = float(q.strip().replace("€", "").replace(",", "."))
+    except ValueError:
+        pass
+    with lock:
+        wb = workbook()
+        txs = [t for t in X.history(wb) if not t.get("trip")]  # le righe-link dei viaggi: meglio le spese vere
+        for ws in T.trip_sheets(wb):
+            txs += T.transactions(ws)
+    out = []
+    for t in txs:
+        hay = _fold(f"{t['description']} {t.get('category') or ''} {t.get('note') or ''} {t.get('trip') or ''}")
+        if all(w in hay for w in words) or (num is not None and abs(t["amount"] - num) < 0.005):
+            out.append(t)
+    out.sort(key=lambda t: (t["date"] or "", t["row"]), reverse=True)
+    return {"q": q, "results": out[:limit], "count": len(out), "total": round(sum(t["amount"] for t in out), 2)}
+
+
 class MoveIn(BaseModel):
     sheet: str | None = None    # da: spesa di un mese …
     trip: str | None = None     # … oppure di un viaggio
