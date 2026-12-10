@@ -214,8 +214,8 @@ def sync_months(wb: openpyxl.Workbook, trip_ws: Worksheet) -> None:
     months = {dt.date.fromisoformat(t["date"]).replace(day=1) for t in transactions(trip_ws) if t["date"]}
     name = trip_ws.title[len(PREFIX):]
     for ws in X.month_sheets(wb):
-        if not X.is_new_layout(ws):
-            continue  # i mesi vecchi (Settembre, Ottobre) non si toccano
+        if not X.is_new_layout(ws) or X.manual_trips(ws):
+            continue  # i mesi vecchi (Settembre, Ottobre), anche convertiti, non si toccano
         rows = _link_rows(ws, trip_ws.title)
         month = next((m for m in months if X.sheet_for(wb, m) is ws), None)
         if month is None:

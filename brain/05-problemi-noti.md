@@ -7,6 +7,8 @@
 - **Ripristino**: `scripts/migrate_template.py` + `scripts/add_months.py <file> 2027-07` + `scripts/setup_trips.py <file> Viaggi.xlsx` (vedi 06), oppure copia da `backups/`. Le spese inserite dall'app dopo l'ultimo backup vanno recuperate dai backup.
 - **Consiglio all'utente**: chiudere Excel (Cmd+Q) dopo l'uso; mai tenerlo aperto per ore mentre usa l'app.
 
+- **Difesa dal 10/12 (v56)**: a ogni salvataggio l'app scrive un contatore nel file (proprietà `BudgetApp salvataggio`) e se lo segna in `data/salvataggi.json`, con una copia in `backups/ultimo-salvataggio-app.xlsx`. Se il file ha un contatore più basso (o, senza contatore, meno spese) è **tornato indietro**: l'app non ci scrive più (le spese vanno in attesa, errore 409) e mostra nella Home un riquadro con **Rimetti l'ultimo salvataggio dell'app** (`POST /api/file/restore`: il file di adesso va in backups come `…-tornato-indietro-<data>`) o **Tieni il file com'è** (`POST /api/file/keep`). Limite: senza contatore, un file vecchio con più spese non viene riconosciuto.
+
 ## iPhone / Safari
 | Problema | Causa | Soluzione adottata |
 |---|---|---|

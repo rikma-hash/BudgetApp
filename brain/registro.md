@@ -214,3 +214,13 @@
 - **Eliminare a Mac spento aggiorna i numeri**: oltre a Home e Storico ora anche Anno e, per le spese dei viaggi, la riga ✈️ del mese e la categoria Viaggi.
 - **Settembre e Ottobre nel Piano**, solo da guardare: entrate, budget per categoria, speso, avanzi/sforamenti, % del budget e confronto col mese in corso.
 - Provato su copia (8766, 390 px): spesa di viaggio e di Novembre salvate col Mac acceso → visibili a Mac spento; spese in coda inviate e poi Mac spento → ancora visibili; due eliminazioni a Mac spento → Home 317,60 → 306,39, Viaggi 68,45 → 65,24, Anno e riga ✈️ giusti, e uguali al file dopo l'invio; viaggio rinominato con totale del mese invariato; Settembre 1030 € / speso 972,10 / avanzati 57,90; nessun salvataggio sui mesi vecchi.
+
+## 2026-12-10 · Consigli 1, 2, 3, 4, 7 (v56, per l'app dell'utente + amici) e conversione Settembre/Ottobre (5, in attesa di OK)
+- Pubblicata la v54 anche per gli amici (`stabile`). Consigli scelti: 1, 2, 3, 4, 5, 7; il 6 (una sola versione dell'app) l'utente ci pensa.
+- **1 Apple Pay**: link `#add?amount=…&desc=…` + istruzioni per l'automazione Wallet in Comandi (03).
+- **2 File tornato indietro**: contatore dei salvataggi nel file, blocco delle scritture e riquadro Rimetti/Tieni (05).
+- **3 Prove automatiche**: `tests/`, 14 prove con pytest (06).
+- **4 Totali a Mac spento ricalcolati dagli elenchi** (`derive`, 03): tolti `adjSummary`/`adjYear`/`adjTripLink`.
+- **7 Promemoria serale** (notifica push, `server/reminders.py`, dipendenza `pywebpush`) e **categorie suggerite nei viaggi** (03).
+- **5 Settembre/Ottobre al modello nuovo**: `scripts/convert_old_months.py`. Sulla copia: stesso numero di spese, ogni categoria e ogni totale uguale al centesimo. Nel Riassunto Ottobre il totale era scritto a mano (30 centesimi diverso): ora lo prende dal foglio. Una spesa di inizio ottobre sta in Settembre: resta lì. Dettagli in `privato.md` se servono. Il file vero **non ancora convertito**: serve l'OK dell'utente.
+- Provato su copia (8766, 390 px): suggerimenti viaggio (Ryanair → Trasporto Principale, Lidl → Cibo Spesa, Airbnb → Alloggio), Impostazioni con promemoria e Apple Pay, offline identico al server, riquadro file tornato indietro con ripristino.

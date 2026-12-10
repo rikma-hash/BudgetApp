@@ -12,7 +12,7 @@
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/static/icon-180.png">
 <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="/static/style.css?v=54">
+<link rel="stylesheet" href="/static/style.css?v=56">
 <script>
   try {
     const p = JSON.parse(localStorage.getItem("prefs") || "{}");
@@ -271,6 +271,24 @@
       <h1>Impostazioni</h1>
       <p class="sub">Valgono per questo dispositivo (iPhone e Mac si impostano a parte).</p>
     </header>
+    <div class="card">
+      <h2>🔔 Promemoria serale</h2>
+      <p class="sub">Una notifica "Hai registrato le spese di oggi?" all'ora che scegli, solo se quel giorno non hai registrato niente. Serve il Mac acceso a quell'ora.</p>
+      <div id="remind-box"><p class="hint">Controllo…</p></div>
+    </div>
+    <div class="card">
+      <h2>💳 Spese da Apple Pay</h2>
+      <p class="sub">Dopo ogni pagamento con il Wallet si apre la schermata ＋ già compilata (importo, negozio, categoria suggerita): controlli e tocchi Salva.</p>
+      <ol class="steps">
+        <li>Tocca <b>Copia il link</b> qui sotto.</li>
+        <li>Apri l'app <b>Comandi</b> › <b>Automazione</b> › <b>＋</b> › <b>Wallet</b>: scegli le tue carte, poi <b>Esegui immediatamente</b> › Avanti.</li>
+        <li>Scegli <b>Nuovo comando vuoto</b>, aggiungi l'azione <b>Apri URL</b> e incolla il link.</li>
+        <li>Nel link tocca <b>IMPORTO</b> e sostituiscilo con la variabile <b>Importo</b>; poi <b>NEGOZIO</b> con <b>Esercente</b>. Fine.</li>
+      </ol>
+      <input class="desc" id="applepay-link" readonly aria-label="Link per Comandi">
+      <button type="button" class="secondary" id="applepay-copy">📋 Copia il link</button>
+      <p class="hint">Il link si apre in Safari: se il Mac è spento la spesa resta in attesa in Safari e parte la prossima volta che lo apri lì.</p>
+    </div>
     <div class="card">
       <h2>Uso con il Mac spento</h2>
       <div id="offline-check"><p class="hint">Controllo…</p></div>
@@ -651,7 +669,7 @@
 </dialog>
 
 <div id="toast" role="status"></div>
-<script src="/static/i18n.js?v=54"></script>
-<script src="/static/app.js?v=54"></script>
+<script src="/static/i18n.js?v=56"></script>
+<script src="/static/app.js?v=56"></script>
 </body>
 </html>

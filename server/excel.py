@@ -58,6 +58,33 @@ def load(path: Path) -> openpyxl.Workbook:
     return openpyxl.load_workbook(path)
 
 
+# Numero del salvataggio dell'app, scritto nelle proprietà del file (Excel le conserva). Se il file torna
+# con un numero più basso, qualcuno (di solito Excel con una copia vecchia aperta) ha rimesso una versione vecchia.
+SAVE_PROP = "BudgetApp salvataggio"
+
+
+def save_count(wb: openpyxl.Workbook) -> int | None:
+    try:
+        p = wb.custom_doc_props[SAVE_PROP]
+        return int(p.value)
+    except (KeyError, TypeError, ValueError, AttributeError):
+        return None
+
+
+def set_save_count(wb: openpyxl.Workbook, n: int) -> None:
+    from openpyxl.packaging.custom import IntProperty
+    props = wb.custom_doc_props
+    if SAVE_PROP in props.names:
+        del props[SAVE_PROP]
+    props.append(IntProperty(name=SAVE_PROP, value=int(n)))
+
+
+def expense_rows(wb: openpyxl.Workbook) -> int:
+    """Quante spese ci sono in tutto (mesi + viaggi): serve se il numero del salvataggio manca."""
+    from . import trips
+    return len(history(wb)) + sum(len(trips.transactions(ws)) for ws in trips.trip_sheets(wb))
+
+
 def save(wb: openpyxl.Workbook, path: Path, backup_dir: Path, keep: int = 50) -> None:
     if is_locked(path):
         raise ExcelLocked(str(path))
@@ -97,6 +124,16 @@ def snapshot(path: Path, backup_dir: Path, day: dt.date, keep_days: int = 60) ->
 
 def is_new_layout(ws: Worksheet) -> bool:
     return ws["H9"].value == "Categoria" and ws["N9"].value == "Sett 5"
+
+
+# Mesi convertiti dal modello vecchio: le spese dei viaggi ci sono già scritte una per una, quindi l'app non ci
+# aggiunge la riga "✈️ Viaggio" (le conterebbe due volte).
+MANUAL_TRIPS_CELL = "Q1"
+MANUAL_TRIPS_TEXT = "Spese dei viaggi già scritte qui una per una: niente righe ✈️"
+
+
+def manual_trips(ws: Worksheet) -> bool:
+    return str(ws[MANUAL_TRIPS_CELL].value or "").startswith("Spese dei viaggi già scritte")
 
 
 def header_row(ws: Worksheet) -> int | None:
@@ -324,8 +361,8 @@ def _previous_new_sheet(wb: openpyxl.Workbook) -> Worksheet | None:
     return sheets[-1] if sheets else None
 
 
-def ensure_month(wb: openpyxl.Workbook, day: dt.date) -> tuple[Worksheet, bool]:
-    """Ritorna il foglio del mese di `day`, creandolo dal modello se manca."""
+def ensure_month(wb: openpyxl.Workbook, day: dt.date, summary: bool = True) -> tuple[Worksheet, bool]:
+    """Ritorna il foglio del mese di `day`, creandolo dal modello se manca (summary=False: senza riga nel Riassunto)."""
     ws = sheet_for(wb, day)
     if ws is not None:
         return ws, False
@@ -366,7 +403,8 @@ def ensure_month(wb: openpyxl.Workbook, day: dt.date) -> tuple[Worksheet, bool]:
     if others:
         target = wb.sheetnames.index(others[-1].title) + 1
         wb.move_sheet(ws, offset=target - wb.sheetnames.index(ws.title))
-    _summary_add(wb, title, title)
+    if summary:
+        _summary_add(wb, title, title)
     return ws, True
 
 

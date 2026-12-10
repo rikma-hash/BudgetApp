@@ -81,7 +81,7 @@ async function api(path, opts = {}) {
   // Mac spento: le letture mostrano subito la copia salvata (e intanto riprovo in sottofondo), senza aspettare
   if (read && !online && !opts.fresh) {
     const cached = offLoad(path);
-    if (cached) { revalidate(path); return rollCached(path, cached); }
+    if (cached) { revalidate(path); return derive(path, rollCached(path, cached)); }
   }
   // con il Mac spento la richiesta può restare appesa a lungo: dopo un po' si rinuncia (letture: copia salvata, modifiche: coda)
   const hasCopy = read && !!store.get(offKey(path), null);
@@ -96,7 +96,7 @@ async function api(path, opts = {}) {
     clearTimeout(timer);
     err.network = true;  // solo questi errori vogliono dire "il Mac non risponde"
     const cached = read ? offLoad(path) : null;
-    if (cached) { if (online) setOnline(false); revalidate(path); return rollCached(path, cached); }
+    if (cached) { if (online) setOnline(false); revalidate(path); return derive(path, rollCached(path, cached)); }
     if (!read && !opts.noQueue && queueable(path)) {  // modifica a Mac spento: in coda, e la vedi già
       queueOp(path, opts.method, opts.body);
       if (online) setOnline(false);
@@ -200,7 +200,7 @@ async function revalidate(path) {
 // in ordine e parte appena il Mac risponde. Intanto correggo le copie salvate nel telefono (patchOffline), così la
 // modifica si vede subito e non "torna com'era" rientrando. Le spese nuove hanno la loro coda (queue).
 const NO_QUEUE_EXACT = new Set(["/api/expenses", "/api/trips/expense", "/api/expenses/move"]);
-const NO_QUEUE_PREFIX = ["/api/months/add", "/api/trips/rename", "/api/suggest", "/api/diag", "/api/advice", "/api/import", "/api/update"];
+const NO_QUEUE_PREFIX = ["/api/months/add", "/api/trips/rename", "/api/file/", "/api/push/", "/api/suggest", "/api/diag", "/api/advice", "/api/import", "/api/update"];
 const queueable = (path) => !NO_QUEUE_EXACT.has(path) && !NO_QUEUE_PREFIX.some((p) => path.startsWith(p));
 const ops = () => store.get("ops", []);
 const setOps = (q) => store.set("ops", q);
@@ -313,13 +313,11 @@ function patchExpense(sheetName, row, expect, change) {  // change = null → el
   offEdit(K.month(sheetName), (v) => {
     const t = findTx(v.transactions, row, expect, sheetName); if (!t) return;
     old = { ...t };
-    adjSummary(v.summary, t.category, t.week, -t.amount);
     if (!change || (change.date && sheetOf(change.date) !== sheetName)) {
       v.transactions = v.transactions.filter((x) => x !== t);
       v.transactions.forEach((x) => { if (x.sheet === sheetName && x.row > t.row) x.row--; });
     } else {
       Object.assign(t, change, { week: change.date ? weekOf(change.date) : t.week });
-      adjSummary(v.summary, t.category, t.week, t.amount);
     }
   });
   offEdit(K.state, (v) => {
@@ -341,37 +339,72 @@ function patchExpense(sheetName, row, expect, change) {  // change = null → el
     offEdit(K.month(sheetOf(change.date)), (v) => {
       const t = { ...old, ...change, sheet: sheetOf(change.date), week: weekOf(change.date), row: 9999 };
       v.transactions.unshift(t);
-      adjSummary(v.summary, t.category, t.week, t.amount);
     });
   }
 }
-/** Anno (Storico › Anno): lo speso del mese cambia di `amount`. */
-function adjYear(sheetName, amount) {
-  if (!sheetName || !amount) return;
-  offEdit(K.year, (v) => {
-    const m = v.months?.find((x) => (x.sheet || x.month) === sheetName); if (!m) return;
-    m.spent = r2((m.spent || 0) + amount);
-    if (m.surplus != null) m.surplus = r2(m.surplus - amount);
-    if (m.saved != null) m.saved = r2(m.saved - amount);
-  });
+// ---------- totali ricalcolati dalle spese (Mac spento) ----------
+// A Mac spento le modifiche cambiano solo gli ELENCHI delle spese nelle copie salvate (mesi, viaggi, ultime spese).
+// I totali — categorie, settimane, Home, Anno, righe "✈️ Viaggio" dei mesi — si ricalcolano qui da quegli elenchi,
+// sempre allo stesso modo del Mac (excel.summary), invece di correggerli un pezzo alla volta in ogni modifica.
+const copyOf = (key) => store.get(key, null);
+const pendingFor = (test) => ops().some((o) => test(o.body || {}));
+/** Riepilogo del mese rifatto dalle spese: budget dalle categorie, speso e settimane dalle spese. */
+function summaryFrom(summary, txs) {
+  const s = JSON.parse(JSON.stringify(summary));
+  s.categories.forEach((c) => { c.total = 0; c.weeks = [0, 0, 0, 0, 0]; });
+  for (const t of txs) {
+    const name = String(t.category || "").trim() || "Senza categoria";
+    let c = s.categories.find((x) => lc(x.category).trim() === lc(name));
+    if (!c) { c = { category: name, budget: 0, total: 0, weeks: [0, 0, 0, 0, 0] }; s.categories.push(c); }
+    const w = Math.min(5, Math.max(1, t.week || (t.date ? weekOf(t.date) : 1)));
+    c.weeks[w - 1] = r2(c.weeks[w - 1] + t.amount);
+    c.total = r2(c.total + t.amount);
+  }
+  s.categories.forEach((c) => (c.left = r2((c.budget || 0) - c.total)));
+  s.total = r2(s.categories.reduce((a, c) => a + c.total, 0));
+  s.budget = r2(s.categories.reduce((a, c) => a + (c.budget || 0), 0));
+  return s;
 }
-/** Spesa di un viaggio cambiata a Mac spento: la riga "✈️ Viaggio" del suo mese (e Home, categoria Viaggi, Anno). */
-function adjTripLink(trip, date, amount) {
-  const sh = sheetOf(date);
-  let week = weekOf(date);
-  const fix = (list, t) => { t.amount = r2(t.amount + amount); return t.amount < 0.005 ? list.filter((x) => x !== t) : list; };
-  offEdit(K.month(sh), (v) => {
-    const t = v.transactions.find((x) => x.trip === trip);
-    if (t) { week = t.week || week; v.transactions = fix(v.transactions, t); }
-    adjSummary(v.summary, "Viaggi", week, amount);
-  });
-  offEdit(K.state, (v) => {
-    if (v.summary?.sheet !== sh) return;
-    const t = (v.recent || []).find((x) => x.trip === trip && x.sheet === sh);
-    if (t) v.recent = fix(v.recent, t);
-    adjSummary(v.summary, "Viaggi", t?.week || week, amount);
-  });
-  adjYear(sh, amount);
+/** Copia di un mese con le righe "✈️ Viaggio" prese dalle copie dei viaggi (se sono aggiornate) e i totali rifatti. */
+function deriveMonth(v, t0 = 0) {
+  const out = { ...v, transactions: [] };
+  for (const t of v.transactions) {
+    if (t.trip && t.date) {
+      const c = copyOf(K.trip(t.trip));
+      if (c && (c.t >= t0 || pendingFor((b) => b.trip === t.trip))) {
+        const amount = r2(c.v.transactions.filter((x) => x.date && x.date.slice(0, 7) === t.date.slice(0, 7)).reduce((a, x) => a + x.amount, 0));
+        if (amount < 0.005) continue;  // il viaggio in quel mese non ha più spese: la riga sparisce
+        out.transactions.push({ ...t, amount });
+        continue;
+      }
+    }
+    out.transactions.push(t);
+  }
+  out.summary = summaryFrom(v.summary, out.transactions);
+  return out;
+}
+function derive(path, v) {
+  try {
+    const key = offKey(path), own = copyOf(key)?.t || 0;
+    if (path.startsWith("/api/month?")) return deriveMonth(v, own);
+    if (path.startsWith("/api/state") && v?.summary?.sheet) {
+      const m = copyOf(K.month(v.summary.sheet));
+      // la copia del mese fa da riferimento se non è più vecchia di quella della Home (di solito arrivano insieme)
+      if (!m || (m.t < own - 120e3 && !pendingFor((b) => b.sheet === v.summary.sheet))) return v;
+      const dm = deriveMonth(m.v, m.t);
+      const recent = [...dm.transactions].sort((a, b) => (b.date || "").localeCompare(a.date || "") || b.row - a.row).slice(0, 30);
+      return { ...v, summary: { ...dm.summary, income: v.summary.income ?? dm.summary.income }, recent };
+    }
+    if (path === "/api/year" && v?.months) {
+      return { ...v, months: v.months.map((x) => {
+        const m = x.sheet && copyOf(K.month(x.sheet));
+        if (!m || !m.v.summary?.editable || (m.t < own - 600e3 && !pendingFor((b) => b.sheet === x.sheet))) return x;
+        const s = deriveMonth(m.v, m.t).summary;
+        return { ...x, budget: s.budget, spent: s.total, surplus: r2(s.budget - s.total), saved: r2(x.income - s.total) };
+      }) };
+    }
+  } catch (err) { window.__diag?.(`totali offline non ricalcolati (${path}): ${err}`); }
+  return v;
 }
 function tripTotals(v) {
   const s = v.summary;
@@ -402,10 +435,8 @@ function patchOffline({ path, body: b }) {
     }
     else if (path === "/api/expenses/edit") {
       patchExpense(b.sheet, b.row, b.expect, { description: b.description, amount: b.amount, category: b.category, note: b.note, ...(b.date ? { date: b.date } : {}) });
-      adjYear(b.sheet, -b.expect.amount);
-      adjYear(b.date ? sheetOf(b.date) : b.sheet, b.amount);
     }
-    else if (path === "/api/expenses/delete") { patchExpense(b.sheet, b.row, b.expect, null); adjYear(b.sheet, -b.expect.amount); }
+    else if (path === "/api/expenses/delete") patchExpense(b.sheet, b.row, b.expect, null);
     else if (path === "/api/profile") {
       offEdit(K.profile, (v) => Object.assign(v, b));
       if ("balance" in b) offEdit(offKey("/api/balance"), (v) => { for (const k of Object.keys(v)) delete v[k]; Object.assign(v, b.balance ? { ...b.balance, spent_since: 0, estimate: b.balance.amount } : { amount: null }); });
@@ -453,7 +484,6 @@ function patchOffline({ path, body: b }) {
     }
     else if (path === "/api/trips/edit") {
       offEdit(K.trip(b.trip), (v) => { const t = findTx(v.transactions, b.row, b.expect); if (t) Object.assign(t, { description: b.description, amount: b.amount, category: b.category, note: b.note, ...(b.date ? { date: b.date } : {}) }); tripTotals(v); });
-      if (b.prev?.date) { adjTripLink(b.trip, b.prev.date, -b.expect.amount); adjTripLink(b.trip, b.date || b.prev.date, b.amount); }
     }
     else if (path === "/api/trips/delete-expense") {
       offEdit(K.trip(b.trip), (v) => {
@@ -462,7 +492,6 @@ function patchOffline({ path, body: b }) {
         v.transactions.forEach((x) => { if (x.row > t.row) x.row--; });
         tripTotals(v);
       });
-      if (b.prev?.date) adjTripLink(b.trip, b.prev.date, -b.expect.amount);
     }
     else if (path === "/api/trips") {
       const src = b.copy_from && store.get(K.trip(b.copy_from), null)?.v.summary.categories.filter((c) => !c.virtual);
@@ -549,7 +578,7 @@ function syncMonthCopy(sheetName) {
 
 function renderStatus() {
   const msgs = [];
-  if (data?.problem) msgs.push(["", "⚠️ " + data.problem]);
+  if (data?.problem && !data.went_back) msgs.push(["", "⚠️ " + data.problem]);
   if (!online) msgs.push(["", "📡 Il Mac non è raggiungibile: spese e modifiche restano sul telefono e partono dopo. Se il Mac è acceso, controlla che Tailscale sia attivo sul telefono."]);
   if (!online && staleSince) msgs.push(["warn", `🕘 Stai vedendo i dati del ${new Date(staleSince).toLocaleString(LOCALE, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}: quello che cambi parte appena il Mac risponde.`]);
   if (data?.excel_open) msgs.push(["warn", "📗 Il file è aperto in Excel sul Mac: le spese verranno scritte quando lo chiudi."]);
@@ -557,9 +586,30 @@ function renderStatus() {
   if (q) msgs.push(["info", `⏳ ${q} ${q === 1 ? "spesa in attesa" : "spese in attesa"} di essere scritte`]);
   const o = ops().length;
   if (o) msgs.push(["info", `⏳ ${o} ${o === 1 ? "modifica fatta a Mac spento" : "modifiche fatte a Mac spento"}: ${o === 1 ? "parte" : "partono"} appena il Mac risponde`]);
-  $("status").hidden = !msgs.length;
-  $("status").innerHTML = msgs.map(([c, m]) => `<div class="${c}">${esc(m)}</div>`).join("");
+  const back = data?.went_back;
+  $("status").hidden = !msgs.length && !back;
+  $("status").innerHTML = (back ? `<div class="went-back"><b>⚠️ ${esc(data.problem)}</b>
+      ${back.time ? `<span>Ultimo salvataggio dell'app: ${esc(new Date(back.time).toLocaleString(LOCALE, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }))}</span>` : ""}
+      <button type="button" class="primary" data-file="restore">Rimetti la versione dell'app</button>
+      <button type="button" class="secondary" data-file="keep">Tieni il file com'è</button></div>` : "")
+    + msgs.map(([c, m]) => `<div class="${c}">${esc(m)}</div>`).join("");
 }
+// File Excel tornato a una versione vecchia (Excel ha salvato una copia rimasta aperta): scegli tu cosa tenere
+$("status").addEventListener("click", async (e) => {
+  const b = e.target.closest("button[data-file]"); if (!b) return;
+  const when = data?.went_back?.time ? new Date(data.went_back.time).toLocaleString(LOCALE, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "";
+  const restore = b.dataset.file === "restore";
+  const ok = await askConfirm(restore ? "Rimettere la versione dell'app?" : "Tenere il file com'è?", restore
+    ? `Rimetto il file com'era dopo l'ultimo salvataggio dell'app${when ? ` (${when})` : ""}. Quello che hai scritto in Excel dopo si perde, ma una copia del file di adesso resta nei backup. Prima chiudi Excel sul Mac (Cmd+Q).`
+    : `Tengo il file com'è adesso. Le spese fatte con l'app${when ? ` fino al ${when}` : ""} che non ci sono più vanno riscritte a mano.`,
+    restore ? "Rimetti" : "Tieni");
+  if (!ok) return;
+  try {
+    await api("/api/file/" + b.dataset.file, { method: "POST", noQueue: true });
+    toast(restore ? "✓ File rimesso com'era: le spese in attesa sono state scritte" : "✓ Ok, si riparte da questo file");
+    refresh();
+  } catch (err) { toast(failMsg(err)); }
+});
 
 const knownCats = () => (data?.summary?.categories || []).map((c) => c.category);
 
@@ -581,7 +631,39 @@ document.addEventListener("click", (e) => {
   const b = e.target.closest("[data-go]");
   if (b) go(b.dataset.go);
 });
-window.addEventListener("hashchange", () => { const h = location.hash.slice(1); if (h && h !== view) go(h); });
+window.addEventListener("hashchange", () => { if (openFromLink()) return; const h = location.hash.slice(1); if (h && h !== view) go(h); });
+
+// ---------- link da Comandi (Apple Pay): #add?amount=12,50 €&desc=LIDL → schermata ＋ già compilata ----------
+const addLink = () => `${location.origin}/#add?amount=IMPORTO&desc=NEGOZIO`;
+// il link resta nel telefono 1 minuto: se l'app si ricarica subito (versione nuova) la schermata si riapre lo stesso
+function openFromLink(useStored = false) {
+  let qs = null;
+  if (location.hash.startsWith("#add")) {
+    qs = location.hash.split("?")[1] || "";
+    try { sessionStorage.setItem("add-link", JSON.stringify({ qs, t: Date.now() })); } catch {}
+    history.replaceState(null, "", location.pathname + "#home");
+  } else if (useStored) {
+    try { const x = JSON.parse(sessionStorage.getItem("add-link") || "null"); if (x && Date.now() - x.t < 60e3) qs = x.qs; } catch {}
+  }
+  if (qs == null) return false;
+  const q = new URLSearchParams(qs);
+  if (view !== "home") go("home");
+  openAdd();
+  const n = parseAmount(String(q.get("amount") || "").replace(/[^\d,.]/g, ""));
+  if (n > 0) $("amount").value = amountIn(n);
+  let desc = String(q.get("desc") || "").replace(/\s+/g, " ").trim();
+  if (desc === "NEGOZIO") desc = "";
+  if (desc && desc === desc.toUpperCase()) desc = desc.toLowerCase().replace(/(^|[\s-])\p{L}/gu, (c) => c.toUpperCase());  // LIDL ITALIA → Lidl Italia
+  if (desc) { $("desc").value = desc; fetchSuggest(desc, false); }
+  $("note").value = q.get("note") ?? (q.has("amount") ? "Apple Pay" : "");
+  updateSave();
+  return true;
+}
+$("applepay-copy").addEventListener("click", async () => {
+  try { await navigator.clipboard.writeText(addLink()); toast("✓ Link copiato: incollalo in Comandi"); }
+  catch { $("applepay-link").select(); toast("Tieni premuto sul link e scegli Copia"); }
+});
+$("applepay-link").value = addLink();
 
 // ================= ESCLUSIONI =================
 
@@ -888,7 +970,7 @@ function setWhere(trip) {
   if (!manualPick || (selected && !sheet.cats.some((c) => c.toLowerCase() === selected.category.toLowerCase()))) {
     selected = null; manualPick = false; catTapped = false;
   }
-  if (trip) suggestions = [];
+  suggestions = [];
   renderCats();
 }
 
@@ -896,7 +978,7 @@ $("where-pills").addEventListener("click", (e) => {
   if (e.target.closest("[data-new-trip]")) return newTripFromSheet();
   const b = e.target.closest("button[data-where]"); if (!b) return;
   setWhere(b.dataset.where || null);
-  if (!sheet.trip && $("desc").value.trim()) fetchSuggest($("desc").value.trim(), false);
+  if ($("desc").value.trim()) fetchSuggest($("desc").value.trim(), false);  // anche nei viaggi, tra le loro categorie
 });
 
 function openEdit(t, cats, editable, onDone, trip = null) {
@@ -1030,6 +1112,7 @@ function showSheet() {
   document.body.classList.add("sheet-open");
 }
 function closeSheet() {
+  try { sessionStorage.removeItem("add-link"); } catch {}  // spesa da Apple Pay salvata o lasciata: non si riapre
   document.activeElement?.blur();
   $("sheet").hidden = true;
   document.body.classList.remove("sheet-open");
@@ -1135,7 +1218,7 @@ $("cat-grid").addEventListener("keydown", (e) => {
 let debounce;
 $("desc").addEventListener("input", () => {
   $("frequent").hidden = sheet.mode !== "add" || !!$("desc").value.trim() || !quickItems.length;
-  if (sheet.mode === "edit" || sheet.trip) return updateSave();
+  if (sheet.mode === "edit") return updateSave();
   if (!catTapped) manualPick = false;
   clearTimeout(debounce);
   const text = $("desc").value.trim();
@@ -1147,7 +1230,7 @@ async function fetchSuggest(text, ai) {
   const seq = ++suggestSeq;
   try {
     if (ai) $("hint").textContent = "· chiedo a Claude…";
-    const r = await api("/api/suggest", { method: "POST", body: { description: text, ai, date: chosenDate() } });
+    const r = await api("/api/suggest", { method: "POST", body: { description: text, ai, date: chosenDate(), trip: sheet.trip || null } });
     if (seq !== suggestSeq || $("desc").value.trim() !== text) return;
     setOnline(true);
     suggestions = r.suggestions;
@@ -1155,14 +1238,14 @@ async function fetchSuggest(text, ai) {
     if (ai && r.ai_used && !catTapped) manualPick = false;
     renderCats();
     const best = suggestions[0]?.score || 0;
-    if (!ai && best < 0.8 && data?.ai?.available) {
+    if (!ai && !sheet.trip && best < 0.8 && data?.ai?.available) {
       clearTimeout(fetchSuggest.t);
       fetchSuggest.t = setTimeout(() => { if ($("desc").value.trim() === text && !manualPick) fetchSuggest(text, true); }, 1200);
     }
   } catch (e) {
     if (e.network) setOnline(false);
     if (ai) { $("hint").textContent = ""; return; }
-    if (e.network && seq === suggestSeq) {  // Mac spento: suggerisco io dal pacchetto salvato nel telefono
+    if (e.network && seq === suggestSeq && !sheet.trip) {  // Mac spento: suggerisco io dal pacchetto salvato nel telefono
       suggestions = localSuggest(text, sheet.cats);
       $("hint").textContent = suggestions.length ? "· suggerita sul telefono" : "";
       renderCats();
@@ -2947,7 +3030,67 @@ async function renderUpdates() {
   };
 }
 
+// ---------- promemoria serale: notifica dal Mac (web push; sull'iPhone solo dall'icona sulla Home) ----------
+const b64key = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - s.length % 4) % 4)), (c) => c.charCodeAt(0));
+async function pushSub() {
+  const reg = await navigator.serviceWorker?.getRegistration();
+  return reg?.pushManager ? { reg, sub: await reg.pushManager.getSubscription() } : { reg: null, sub: null };
+}
+async function renderReminder() {
+  const box = $("remind-box");
+  const time = store.get("remind-time", "21:00");
+  if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) {
+    box.innerHTML = `<p class="hint">${navigator.standalone === false || !matchMedia("(display-mode: standalone)").matches
+      ? "Funziona aprendo l'app dall'icona sulla schermata Home (iPhone con iOS 16.4 o più recente)."
+      : "Questo dispositivo non supporta le notifiche dell'app."}</p>`;
+    return;
+  }
+  let sub = null;
+  try { sub = (await pushSub()).sub; } catch {}
+  const on = !!sub && Notification.permission === "granted";
+  box.innerHTML = `<label class="field">⏰ Ora <input type="time" id="remind-time" value="${esc(time)}"></label>
+    ${on ? `<p class="hint">✓ Attivo su questo dispositivo alle ${esc(time)}.</p>
+      <button type="button" class="secondary" id="remind-test">Prova adesso</button>
+      <button type="button" class="text-btn danger" id="remind-off">Spegni il promemoria</button>`
+    : Notification.permission === "denied" ? `<p class="hint">Le notifiche sono bloccate: Impostazioni dell'iPhone › Notifiche › Spese › Consenti, poi torna qui.</p>`
+    : `<button type="button" class="primary" id="remind-on">Attiva il promemoria</button>`}`;
+  $("remind-time").onchange = async (e) => {
+    store.set("remind-time", e.target.value || "21:00");
+    if (on) { try { await subscribeReminder(); toast(`✓ Promemoria alle ${store.get("remind-time")}`); } catch (err) { toast(failMsg(err)); } }
+    renderReminder();
+  };
+  if ($("remind-on")) $("remind-on").onclick = async () => {
+    if (!online) return toast("Per attivarlo serve il Mac acceso");
+    try {
+      if ((await Notification.requestPermission()) !== "granted") return renderReminder();
+      await subscribeReminder();
+      toast("✓ Promemoria attivo");
+    } catch (err) { toast(err.status || err.network ? failMsg(err) : "Non sono riuscito ad attivarlo: riprova dall'icona sulla Home"); window.__diag?.("promemoria: " + err); }
+    renderReminder();
+  };
+  if ($("remind-test")) $("remind-test").onclick = async () => {
+    try { await api("/api/push/test", { method: "POST", noQueue: true, body: { endpoint: sub.endpoint } }); toast("✓ Mandata: arriva tra pochi secondi"); }
+    catch (err) { toast(failMsg(err)); }
+  };
+  if ($("remind-off")) $("remind-off").onclick = async () => {
+    try { await api("/api/push/unsubscribe", { method: "POST", noQueue: true, body: { endpoint: sub.endpoint } }); await sub.unsubscribe(); toast("Promemoria spento"); }
+    catch (err) { toast(failMsg(err)); }
+    renderReminder();
+  };
+}
+async function subscribeReminder() {
+  const { reg } = await pushSub();
+  if (!reg) throw new Error("service worker assente");
+  let sub = await reg.pushManager.getSubscription();
+  if (!sub) {
+    const { key } = await api("/api/push/key", { fresh: true });
+    sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64key(key) });
+  }
+  await api("/api/push/subscribe", { method: "POST", noQueue: true, body: { subscription: sub.toJSON(), time: store.get("remind-time", "21:00"), lang: LANG } });
+}
+
 function renderSettings() {
+  renderReminder();
   renderOfflineCheck();
   renderUpdates();
   for (const [id, key] of [["set-theme", "theme"], ["set-size", "size"], ["set-start", "start"], ["set-lang", "lang"]]) {
@@ -3516,7 +3659,7 @@ enableSwipe($("trip-list"), (li) => {
 
 $("desc-list").innerHTML = "";
 renderStatus();
-go((location.hash || "#" + prefs.start).slice(1));
+if (!openFromLink(true)) go((location.hash || "#" + prefs.start).slice(1));
 window.__appStarted = true;
 checkVersion();
 $("boot")?.remove();
