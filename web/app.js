@@ -1987,8 +1987,10 @@ async function loadYear() {
   } catch (err) { $("year-list").innerHTML = `<p class="empty">${esc(failMsg(err))}</p>`; }
 }
 
-// Mesi nascosti con l'occhio (profile.hidden_months, uguali su tutti i dispositivi): restano in elenco
-// più chiari ma non entrano in Budget/Speso/Surplus in alto. Contano solo i mesi già iniziati, come prima.
+// Anno = stesso conto di Risparmi: entrate − speso ("ti sono rimasti"), così le due schermate dicono sempre la stessa
+// cifra (v59; prima confrontava lo speso col budget e chiamava "Surplus" un altro numero). Nei totali in alto
+// contano solo i mesi finiti; quelli nascosti con l'occhio (profile.hidden_months, uguali su tutti i dispositivi)
+// restano in elenco più chiari ma non contano. Il budget resta scritto sotto ogni mese, solo come informazione.
 function renderYear() {
   if (!loadYear.data) return;
   // spese ancora sul telefono: contano già nello speso del loro mese
@@ -1998,38 +2000,49 @@ function renderYear() {
   }) };
   const hidden = new Set(profile.hidden_months || []);
   const key = (m) => m.sheet || m.month;
-  const counted = y.months.filter((m) => !m.future && !hidden.has(key(m)));
-  const t = Object.fromEntries(["budget", "spent", "surplus"].map((k) => [k, r2(counted.reduce((a, m) => a + (m[k] || 0), 0))]));
-  const off = y.months.filter((m) => !m.future && hidden.has(key(m))).map((m) => m.month);
-  $("year-stats").innerHTML = `<div><span>Budget</span><b>${eurB(t.budget)}</b></div>
-    <div><span>Speso</span><b>${eur0(t.spent)}</b></div>
-    <div><span>${t.surplus >= 0 ? "Surplus" : "Deficit"}</span><b class="${sign(t.surplus)}">${eur(t.surplus)}</b></div>`;
-  $("year-off").hidden = !off.length;
-  $("year-off").textContent = off.length ? `Senza ${off.join(", ")} · tocca l'occhio per rimetterl${off.length === 1 ? "o" : "i"}` : "";
+  const done = y.months.filter((m) => !m.future && !m.current);
+  const counted = done.filter((m) => !hidden.has(key(m)));
+  const t = Object.fromEntries(["income", "spent"].map((k) => [k, r2(counted.reduce((a, m) => a + (m[k] || 0), 0))]));
+  const left = r2(t.income - t.spent);
+  const span = counted.length ? (counted.length === 1 ? counted[0].month : `${counted[0].month}–${counted.at(-1).month}`) : "";
+  $("year-stats").innerHTML = `<div><span>Ti sono entrati</span><b>${eur0(t.income)}</b></div>
+    <div><span>Hai speso</span><b>${eur0(t.spent)}</b></div>
+    <div><span>${left >= 0 ? "Ti sono rimasti" : "Sei in rosso di"}</span><b class="${sign(left)}">${left >= 0 ? "+" : "−"}${eur(Math.abs(left))}</b></div>`;
+  const off = done.filter((m) => hidden.has(key(m))).map((m) => m.month);
+  $("year-off").hidden = !counted.length && !off.length;
+  // con un mese nascosto i totali non sono più quelli di Risparmi: lo dico invece di "come in Risparmi"
+  $("year-off").textContent = (span ? `Mesi finiti: ${span}${off.length ? "" : " · come in Risparmi"}` : "Nessun mese finito")
+    + (off.length ? ` · senza ${off.join(", ")} (tocca l'occhio per rimetterl${off.length === 1 ? "o" : "i"})` : "");
   const past = y.months.filter((m) => !m.future).reverse();
   const next = y.months.filter((m) => m.future);
   const ordered = [...past, ...(next.length ? [{ heading: "Prossimi mesi" }] : []), ...next];
   $("year-list").innerHTML = ordered.map((m) => {
     if (m.heading) return `<div class="group-head"><span>${m.heading}</span></div>`;
-    const now = m.current;
     if (m.future) {
       return `<div class="month-card future" data-sheet="${esc(m.sheet || "")}">
         <div class="top"><b>${esc(m.month)}</b><span class="badge none">da iniziare</span></div>
         <div class="meta">Budget ${m.budget ? eurB(m.budget) : "non ancora impostato"}</div></div>`;
     }
-    const isOff = hidden.has(key(m));
-    const pct = m.budget > 0 ? Math.min(100, (m.spent / m.budget) * 100) : 100;
-    const badge = m.budget > 0
-      ? `<span class="badge ${sign(m.surplus)}">${m.surplus >= 0 ? "+" : "−"}${eur(Math.abs(m.surplus))}</span>`
-      : `<span class="badge none">senza budget</span>`;
-    const eye = `<button type="button" class="eye-btn" data-eye="${esc(key(m))}" aria-pressed="${isOff}"
+    const now = m.current;
+    const isOff = !now && hidden.has(key(m));
+    const saved = r2((m.income || 0) - m.spent);
+    // la barra: quanto delle entrate hai speso
+    const pct = m.income > 0 ? Math.min(100, (m.spent / m.income) * 100) : 100;
+    const badge = now ? `<span class="badge none">in corso</span>`
+      : m.income > 0 ? `<span class="badge ${sign(saved)}">${saved >= 0 ? "+" : "−"}${eur(Math.abs(saved))}</span>`
+      : `<span class="badge none">senza entrate</span>`;
+    const eye = now ? "" : `<button type="button" class="eye-btn" data-eye="${esc(key(m))}" aria-pressed="${isOff}"
       aria-label="${isOff ? "Conta di nuovo questo mese nei totali" : "Non contare questo mese nei totali"}">${isOff ? EYE_OFF : EYE_ON}</button>`;
-    const saved = now ? `finora restano ${eur(m.saved)}` : `${m.saved >= 0 ? "risparmiati" : "in rosso di"} ${eur(Math.abs(m.saved))}`;
+    const line = now ? `Finora: entrati ${eur0(m.income)} · spesi ${eur(m.spent)}`
+      : `Entrati ${eur0(m.income)} · spesi ${eur(m.spent)}`;
+    // il risparmio del mese è già nel riquadro colorato: qui sotto solo cosa vuol dire il mese in corso o nascosto
+    const foot = now ? "Entra nei totali quando il mese finisce" : isOff ? "<b>Non contato nei totali</b>" : "";
     return `<div class="month-card${isOff ? " is-off" : ""}" data-sheet="${esc(m.sheet || "")}">
-      <div class="top"><b>${esc(m.month)}${now ? " <span class='hint'>· in corso</span>" : ""}</b><span class="top-right">${badge}${eye}</span></div>
-      <div class="progress"><i class="${!m.budget ? "none" : m.spent > m.budget ? "over" : ""}" style="width:${pct}%"></i></div>
-      <div class="meta">Speso ${eur(m.spent)} su budget ${m.budget ? eurB(m.budget) : "non impostato"}</div>
-      <div class="meta">Entrate ${eur0(m.income)} · ${saved}${isOff ? " · <b>non contato nei totali</b>" : ""}</div>
+      <div class="top"><b>${esc(m.month)}</b><span class="top-right">${badge}${eye}</span></div>
+      <div class="progress"><i class="${!m.income ? "none" : m.spent > m.income ? "over" : ""}" style="width:${pct}%"></i></div>
+      <div class="meta">${line}</div>
+      ${foot ? `<div class="meta">${foot}</div>` : ""}
+      <div class="meta small">Budget delle categorie ${m.budget ? eurB(m.budget) : "non impostato"}</div>
     </div>`;
   }).join("");
 }

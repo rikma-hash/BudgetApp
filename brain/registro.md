@@ -235,3 +235,7 @@
 
 ## 2026-12-10 · Home: "Altre categorie" si aprono sotto (v58)
 - L'utente non voleva che "Altre 4 categorie" portasse allo Storico: ora le mostra sotto nella Home, con "Mostra meno" per richiuderle. Provato su copia a 390 px.
+
+## 2026-12-10 · Anno uguale a Risparmi (v60, per l'app dell'utente + amici)
+- L'utente non capiva perché Anno (budget − speso, "Surplus") e Risparmi (entrate − speso) davano cifre diverse. Ora l'Anno usa solo entrate − speso: "Ti sono entrati · Hai speso · Ti sono rimasti", mesi finiti soltanto; il budget resta in piccolo sotto ogni mese.
+- Provato su copia (8766, 390 px): totale dell'Anno identico a Risparmi; nascondendo un mese con l'occhio i totali cambiano e la scritta non dice più "come in Risparmi".
