@@ -750,9 +750,10 @@ function renderHome() {
   const all = s.cats.filter((c) => c.total > 0 || c.budget > 0);
   const cats = all.filter((c) => !warned.has(lc(c.category))).sort((a, b) => b.total - a.total);
   const more = cats.length - HOME_CATS;
+  // "Altre N categorie" le apre qui sotto (non porta allo Storico); "Mostra meno" le richiude
   $("home-cats").innerHTML = !all.length ? `<li class="empty" style="display:block">Ancora nessuna spesa.</li>`
-    : cats.slice(0, HOME_CATS).map(catRow).join("")
-      + (more > 0 ? `<li class="more-row"><button type="button" class="text-btn" data-go="history" data-month="${esc(data.summary.sheet)}">Altre ${more} ${more === 1 ? "categoria" : "categorie"} →</button></li>` : "");
+    : cats.slice(0, homeCatsOpen ? cats.length : HOME_CATS).map(catRow).join("")
+      + (more > 0 ? `<li class="more-row"><button type="button" class="text-btn" data-more-cats>${homeCatsOpen ? "Mostra meno ▴" : `Altre ${more} ${more === 1 ? "categoria" : "categorie"} ▾`}</button></li>` : "");
 
   const rows = [...queue().map((e) => ({ ...e, queued: true })), ...(data.recent || [])].slice(0, 5);
   homeRows = rows;
@@ -766,6 +767,7 @@ function renderHome() {
 }
 
 const HOME_CATS = 4;
+let homeCatsOpen = false;
 
 /** Sotto "Ti restano": i soldi del mese che non sono in nessuna categoria (come nel Piano), così i due numeri tornano. */
 function unassignedLine(s, s0) {
@@ -913,6 +915,7 @@ function txRow(t, i) {
 }
 
 $("home-cats").addEventListener("click", (e) => {
+  if (e.target.closest("[data-more-cats]")) { homeCatsOpen = !homeCatsOpen; return renderHome(); }
   const li = e.target.closest("li[data-cat]"); if (!li) return;
   go("history", { category: li.dataset.cat });
 });

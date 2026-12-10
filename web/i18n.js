@@ -342,7 +342,7 @@ const PATTERNS = [
   [/^Di solito spendi (.+) al mese, (.+) più di quanto hai a disposizione: per questo i consigliati delle spese variabili sono più bassi del (\d+)%\.$/, "You usually spend $1 a month, $2 more than you have available: so the suggested variable amounts are $3% lower."],
   [/^Di solito spendi (.+) al mese, (.+) più di quanto hai a disposizione\.$/, "You usually spend $1 a month, $2 more than you have available."],
   [/^Per starci dentro, le spese variabili consigliate sono più basse del (\d+)% rispetto al solito\.$/, "To fit, the suggested variable amounts are $1% lower than usual."],
-  [/^Altre (\d+) categori[ae] →$/, "$1 more →"],
+  [/^Altre (\d+) categori[ae] ▾$/, "$1 more ▾"], [/^Mostra meno ▴$/, "Show less ▴"],
   [/^sforato di (.+)$/, "over by $1"], [/^sforata in (\d+) mesi su (\d+)$/, "over budget in $1 of $2 months"],
   [/^Salva (.+) in (\d+) rate$/, "Save $1 in $2 instalments"], [/^Salva (.+)$/, "Save $1"],
   [/^Una rata al mese per (\d+) mesi, a partire dalla data scelta\.$/, "One instalment a month for $1 months, from the chosen date."],

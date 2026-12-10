@@ -232,3 +232,6 @@
 - Analisi dell'interfaccia a 390 px fatta con l'utente; scelti tutti i punti tranne il 5 (filtri in Home restano) e **niente "puoi spendere al giorno" in Home**.
 - Un solo budget (somma delle categorie) + "hai a disposizione" nel Piano e "+ X non assegnati" in Home; Home senza categorie ripetute (max 4 + Altre); mesi in ordine di calendario nello Storico e nel Budget, centrati, Storico che riparte dal mese in corso; ＋ con la data in alto e "Altre opzioni" chiuse; Spese fisse in una scheda; Piano con meno testo; Impostazioni in 3 schede.
 - Provato su copia (8766, 390 px): Home (budget + "non assegnati") uguale al Piano (a disposizione / budget del mese / non assegnati); "Altre 4 categorie" → Storico su Dicembre; pillole Settembre…Luglio con Dicembre al centro; Altre opzioni senza scivolare di lato (scrollWidth 390); traduzioni inglesi controllate.
+
+## 2026-12-10 · Home: "Altre categorie" si aprono sotto (v58)
+- L'utente non voleva che "Altre 4 categorie" portasse allo Storico: ora le mostra sotto nella Home, con "Mostra meno" per richiuderle. Provato su copia a 390 px.
