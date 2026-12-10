@@ -316,6 +316,38 @@ def delete(wb: openpyxl.Workbook, name: str) -> None:
     del wb[ws.title]
 
 
+def rename(wb: openpyxl.Workbook, name: str, new_name: str) -> str:
+    """Cambia il nome del viaggio: foglio, titolo, riga nel riepilogo 'Viaggi', righe '✈️ Viaggio' nei mesi
+    e ogni formula che punta al foglio (openpyxl non le aggiorna da solo)."""
+    ws = get(wb, name)
+    new = clean_name(new_name)
+    if not new:
+        raise ValueError("Scrivi un nome per il viaggio")
+    old_title, new_title = ws.title, sheet_name(new)
+    old = old_title[len(PREFIX):]
+    if new_title == old_title:
+        return new
+    if new_title in wb.sheetnames:
+        raise ValueError(f"Esiste già un viaggio chiamato '{new}'")
+    q_old, q_new = "'" + old_title.replace("'", "''") + "'!", "'" + new_title.replace("'", "''") + "'!"
+    for sh in wb.worksheets:
+        for row in sh.iter_rows():
+            for c in row:
+                v = c.value
+                if isinstance(v, str) and v.startswith("=") and q_old in v:
+                    c.value = v.replace(q_old, q_new)
+                elif isinstance(v, str) and v == LINK_PREFIX + old:
+                    c.value = LINK_PREFIX + new
+    if SUMMARY in wb.sheetnames:
+        s = wb[SUMMARY]
+        for r in range(SUM_FIRST, SUM_LAST + 1):
+            if s.cell(r, 1).value == old:
+                s.cell(r, 1).value = new
+    ws.title = new_title
+    ws["A1"] = f"VIAGGIO - {new}"
+    return new
+
+
 def set_budget(ws: Worksheet, category: str, value: float) -> None:
     for r in range(CAT_FIRST, tot_row(ws)):
         if str(ws.cell(r, 7).value or "").strip().casefold() == category.strip().casefold():

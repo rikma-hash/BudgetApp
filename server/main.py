@@ -984,6 +984,17 @@ def trip_delete(body: TripName):
     return {"status": "deleted"}
 
 
+class TripRename(BaseModel):
+    name: str
+    new_name: str = Field(min_length=1)
+
+
+@app.post("/api/trips/rename")
+def trip_rename(body: TripRename):
+    new = write(lambda wb: T.rename(wb, body.name, body.new_name))
+    return {"status": "ok", "name": new}
+
+
 class TripExpense(BaseModel):
     trip: str
     date: dt.date

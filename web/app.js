@@ -108,7 +108,46 @@ async function api(path, opts = {}) {
   if (!res.ok) { const e = new Error((await res.json().catch(() => ({}))).detail || res.statusText); e.status = res.status; throw e; }
   const value = await res.json();
   if (read) { offSave(path, value); if (!online || staleSince) { staleSince = null; setOnline(true); } }
+  else afterWrite(path, opts.body || {}, value);
   return value;
+}
+
+// Dopo una spesa aggiunta, cambiata o tolta (arrivata al Mac) riscarico subito le copie salvate che cambiano:
+// prima si aggiornava solo la pagina aperta e il mese in corso, quindi spegnendo il Mac una spesa di un viaggio
+// o di un altro mese "spariva" (o una tolta ricompariva) finché non riaprivi quella pagina col Mac acceso.
+const EXPENSE_WRITES = ["/api/expenses", "/api/trips/expense", "/api/trips/edit", "/api/trips/delete-expense",
+  "/api/trips/delete", "/api/trips/rename", "/api/import/save"];
+const dirtyCopies = new Set();
+function afterWrite(path, b, r) {
+  if (!EXPENSE_WRITES.some((p) => path === p || path.startsWith(p + "/"))) return;
+  const month = (sh) => sh && dirtyCopies.add("/api/month?sheet=" + encodeURIComponent(sh));
+  const monthsFrom = (iso, n = 1) => { if (!iso) return; const d = new Date(iso + "T12:00");
+    for (let k = 0; k < n; k++) month(MONTHS[new Date(d.getFullYear(), d.getMonth() + k, 1).getMonth()]); };
+  month(b.sheet); month(r?.sheet);
+  monthsFrom(b.date, b.split || 1); monthsFrom(b.prev?.date);
+  for (const t of [b.trip, b.to_trip, r?.trip, b.name && path.startsWith("/api/trips/") ? b.name : null]) {
+    if (t) dirtyCopies.add("/api/trip?name=" + encodeURIComponent(t));
+  }
+  if (path === "/api/import/save" || path === "/api/trips/delete" || path === "/api/trips/rename") {
+    // tocca tanti mesi: riscarico tutti quelli che il telefono ha già
+    offAll().filter((k) => k.startsWith("api:/api/month?")).forEach((k) => dirtyCopies.add(k.slice(4)));
+  }
+  ["/api/year", "/api/insights", "/api/trips"].forEach((p) => dirtyCopies.add(p));
+  clearTimeout(afterWrite.timer);
+  afterWrite.timer = setTimeout(refreshCopies, 600);
+}
+async function refreshCopies() {
+  if (refreshCopies.busy) return;
+  refreshCopies.busy = true;
+  try {
+    while (dirtyCopies.size && online) {
+      const p = dirtyCopies.values().next().value;
+      dirtyCopies.delete(p);
+      // un viaggio appena rinominato/eliminato non esiste più: niente copia nuova (e tolgo quella vecchia)
+      try { await api(p); } catch (err) { if (err.status === 404 || err.status === 400) localStorage.removeItem(offKey(p)); }
+    }
+  } finally { refreshCopies.busy = false; }
+  if (dirtyCopies.size && online) { clearTimeout(afterWrite.timer); afterWrite.timer = setTimeout(refreshCopies, 600); }
 }
 
 // Mac spento a cavallo di due mesi: le copie salvate dicono ancora "mese scorso" (Home, Storico, Piano restavano
@@ -161,7 +200,7 @@ async function revalidate(path) {
 // in ordine e parte appena il Mac risponde. Intanto correggo le copie salvate nel telefono (patchOffline), così la
 // modifica si vede subito e non "torna com'era" rientrando. Le spese nuove hanno la loro coda (queue).
 const NO_QUEUE_EXACT = new Set(["/api/expenses", "/api/trips/expense", "/api/expenses/move"]);
-const NO_QUEUE_PREFIX = ["/api/months/add", "/api/suggest", "/api/diag", "/api/advice", "/api/import", "/api/update"];
+const NO_QUEUE_PREFIX = ["/api/months/add", "/api/trips/rename", "/api/suggest", "/api/diag", "/api/advice", "/api/import", "/api/update"];
 const queueable = (path) => !NO_QUEUE_EXACT.has(path) && !NO_QUEUE_PREFIX.some((p) => path.startsWith(p));
 const ops = () => store.get("ops", []);
 const setOps = (q) => store.set("ops", q);
@@ -306,6 +345,34 @@ function patchExpense(sheetName, row, expect, change) {  // change = null → el
     });
   }
 }
+/** Anno (Storico › Anno): lo speso del mese cambia di `amount`. */
+function adjYear(sheetName, amount) {
+  if (!sheetName || !amount) return;
+  offEdit(K.year, (v) => {
+    const m = v.months?.find((x) => (x.sheet || x.month) === sheetName); if (!m) return;
+    m.spent = r2((m.spent || 0) + amount);
+    if (m.surplus != null) m.surplus = r2(m.surplus - amount);
+    if (m.saved != null) m.saved = r2(m.saved - amount);
+  });
+}
+/** Spesa di un viaggio cambiata a Mac spento: la riga "✈️ Viaggio" del suo mese (e Home, categoria Viaggi, Anno). */
+function adjTripLink(trip, date, amount) {
+  const sh = sheetOf(date);
+  let week = weekOf(date);
+  const fix = (list, t) => { t.amount = r2(t.amount + amount); return t.amount < 0.005 ? list.filter((x) => x !== t) : list; };
+  offEdit(K.month(sh), (v) => {
+    const t = v.transactions.find((x) => x.trip === trip);
+    if (t) { week = t.week || week; v.transactions = fix(v.transactions, t); }
+    adjSummary(v.summary, "Viaggi", week, amount);
+  });
+  offEdit(K.state, (v) => {
+    if (v.summary?.sheet !== sh) return;
+    const t = (v.recent || []).find((x) => x.trip === trip && x.sheet === sh);
+    if (t) v.recent = fix(v.recent, t);
+    adjSummary(v.summary, "Viaggi", t?.week || week, amount);
+  });
+  adjYear(sh, amount);
+}
 function tripTotals(v) {
   const s = v.summary;
   for (const c of s.categories) c.total = r2(v.transactions.filter((t) => lc(t.category) === lc(c.category)).reduce((a, t) => a + t.amount, 0));
@@ -333,8 +400,12 @@ function patchOffline({ path, body: b }) {
       const budgets = Object.fromEntries(src.filter((c) => !b.category || lc(c.category) === lc(b.category)).map((c) => [c.category, c.budget || 0]));
       b.targets.forEach((t) => patchBudgets(t, budgets));
     }
-    else if (path === "/api/expenses/edit") patchExpense(b.sheet, b.row, b.expect, { description: b.description, amount: b.amount, category: b.category, note: b.note, ...(b.date ? { date: b.date } : {}) });
-    else if (path === "/api/expenses/delete") patchExpense(b.sheet, b.row, b.expect, null);
+    else if (path === "/api/expenses/edit") {
+      patchExpense(b.sheet, b.row, b.expect, { description: b.description, amount: b.amount, category: b.category, note: b.note, ...(b.date ? { date: b.date } : {}) });
+      adjYear(b.sheet, -b.expect.amount);
+      adjYear(b.date ? sheetOf(b.date) : b.sheet, b.amount);
+    }
+    else if (path === "/api/expenses/delete") { patchExpense(b.sheet, b.row, b.expect, null); adjYear(b.sheet, -b.expect.amount); }
     else if (path === "/api/profile") {
       offEdit(K.profile, (v) => Object.assign(v, b));
       if ("balance" in b) offEdit(offKey("/api/balance"), (v) => { for (const k of Object.keys(v)) delete v[k]; Object.assign(v, b.balance ? { ...b.balance, spent_since: 0, estimate: b.balance.amount } : { amount: null }); });
@@ -380,13 +451,19 @@ function patchOffline({ path, body: b }) {
         tripTotals(v);
       });
     }
-    else if (path === "/api/trips/edit") offEdit(K.trip(b.trip), (v) => { const t = findTx(v.transactions, b.row, b.expect); if (t) Object.assign(t, { description: b.description, amount: b.amount, category: b.category, note: b.note, ...(b.date ? { date: b.date } : {}) }); tripTotals(v); });
-    else if (path === "/api/trips/delete-expense") offEdit(K.trip(b.trip), (v) => {
-      const t = findTx(v.transactions, b.row, b.expect); if (!t) return;
-      v.transactions = v.transactions.filter((x) => x !== t);
-      v.transactions.forEach((x) => { if (x.row > t.row) x.row--; });
-      tripTotals(v);
-    });
+    else if (path === "/api/trips/edit") {
+      offEdit(K.trip(b.trip), (v) => { const t = findTx(v.transactions, b.row, b.expect); if (t) Object.assign(t, { description: b.description, amount: b.amount, category: b.category, note: b.note, ...(b.date ? { date: b.date } : {}) }); tripTotals(v); });
+      if (b.prev?.date) { adjTripLink(b.trip, b.prev.date, -b.expect.amount); adjTripLink(b.trip, b.date || b.prev.date, b.amount); }
+    }
+    else if (path === "/api/trips/delete-expense") {
+      offEdit(K.trip(b.trip), (v) => {
+        const t = findTx(v.transactions, b.row, b.expect); if (!t) return;
+        v.transactions = v.transactions.filter((x) => x !== t);
+        v.transactions.forEach((x) => { if (x.row > t.row) x.row--; });
+        tripTotals(v);
+      });
+      if (b.prev?.date) adjTripLink(b.trip, b.prev.date, -b.expect.amount);
+    }
     else if (path === "/api/trips") {
       const src = b.copy_from && store.get(K.trip(b.copy_from), null)?.v.summary.categories.filter((c) => !c.virtual);
       const cats = (src || []).map((c) => ({ category: c.category, budget: c.budget, total: 0, left: c.budget }));
@@ -399,7 +476,10 @@ function patchOffline({ path, body: b }) {
 }
 
 let online = true;
-function setOnline(v) { online = v; renderStatus(); }
+function setOnline(v) {
+  online = v; renderStatus();
+  if (v && dirtyCopies.size) { clearTimeout(afterWrite.timer); afterWrite.timer = setTimeout(refreshCopies, 600); }  // copie rimaste da aggiornare
+}
 function failMsg(err) {
   if (err.network) { setOnline(false); return "Il Mac non è raggiungibile"; }
   if (err.status) return err.message;
@@ -638,8 +718,9 @@ async function deleteTx(t, trip, after) {
   if (t.queued) { setQueue(queue().filter((e) => e.id !== t.id)); toast("Spesa eliminata"); return after?.(); }
   try {
     const expect = { description: t.description, amount: t.amount };
-    if (trip) await api("/api/trips/delete-expense", { method: "POST", body: { trip, row: t.row, expect } });
-    else await api("/api/expenses/delete", { method: "POST", body: { sheet: t.sheet, row: t.row, expect } });
+    const prev = { category: t.category, date: t.date };
+    if (trip) await api("/api/trips/delete-expense", { method: "POST", body: { trip, row: t.row, expect, prev } });
+    else await api("/api/expenses/delete", { method: "POST", body: { sheet: t.sheet, row: t.row, expect, prev } });
     toast("Spesa eliminata");
     after?.();
   } catch (err) { toast(failMsg(err)); }
@@ -765,15 +846,25 @@ function renderWhere() {
 }
 
 /** Dalla schermata ＋: crea un viaggio al volo e ci mette la spesa. */
-async function newTripFromSheet() {
+/** Finestra col nome del viaggio: nuovo (vuota) o cambio nome (col nome di adesso). */
+async function askTripName(current = "") {
   const dlg = $("ntdlg");
-  $("nt-name").value = "";
+  $("nt-title").textContent = current ? "Cambia nome" : "Nuovo viaggio";
+  $("nt-hint").textContent = current ? "Cambia anche nel file Excel e nelle righe ✈️ dei mesi."
+    : "Lo creo con le categorie di sempre (trasporto, alloggio, cibo…): il budget lo metti dopo, in Viaggi.";
+  $("nt-ok").textContent = current ? "Salva" : "Crea";
+  $("nt-name").value = current;
   dlg.returnValue = "";
   dlg.showModal();
   $("nt-name").focus();
   await new Promise((r) => (dlg.onclose = r));
   const name = $("nt-name").value.trim();
-  if (dlg.returnValue !== "ok" || !name) return;
+  return dlg.returnValue === "ok" && name && name !== current ? name : null;
+}
+
+async function newTripFromSheet() {
+  const name = await askTripName();
+  if (!name) return;
   try {
     const r = await api("/api/trips", { method: "POST", body: { name, copy_from: null } });
     const made = r?.name || name;
@@ -854,8 +945,9 @@ async function saveNote(c) {
     const expect = { description: t.description, amount: t.amount };
     const base = { date: t.date, description: t.description, amount: t.amount, category: t.category, note };
     try {
-      if (c.trip) await api("/api/trips/edit", { method: "POST", body: { ...base, trip: c.trip, row: t.row, expect } });
-      else await api("/api/expenses/edit", { method: "POST", body: { ...base, sheet: t.sheet, row: t.row, date: null, expect } });
+      const prev = { category: t.category, date: t.date };
+      if (c.trip) await api("/api/trips/edit", { method: "POST", body: { ...base, trip: c.trip, row: t.row, expect, prev } });
+      else await api("/api/expenses/edit", { method: "POST", body: { ...base, sheet: t.sheet, row: t.row, date: null, expect, prev } });
     } catch (err) { return toast(failMsg(err)); }
   }
   t.note = note;
@@ -1457,12 +1549,12 @@ $("form").addEventListener("submit", async (ev) => {
       closeSheet();
       return sheet.onDone?.();
     }
-    const expect = { description: t.description, amount: t.amount };
+    const expect = { description: t.description, amount: t.amount }, prev = { category: t.category, date: t.date };
     try {
       const r = sheet.trip
-        ? await api("/api/trips/edit", { method: "POST", body: { ...base, trip: sheet.trip, row: t.row, expect } })
+        ? await api("/api/trips/edit", { method: "POST", body: { ...base, trip: sheet.trip, row: t.row, expect, prev } })
         : await api("/api/expenses/edit", { method: "POST", body: { ...base, sheet: t.sheet, row: t.row,
-            date: sheet.editable ? base.date : null, expect } });
+            date: sheet.editable ? base.date : null, expect, prev } });
       toast(r.moved ? `Spostata in ${r.sheet}` : "Modifica salvata");
       closeSheet();
       sheet.onDone?.();
@@ -1503,9 +1595,9 @@ $("sheet-delete").addEventListener("click", async () => {
   if (!t || !(await askConfirm("Eliminare la spesa?", `${t.description} · ${eur(t.amount)}`))) return;
   if (t.queued) { setQueue(queue().filter((e) => e.id !== t.id)); toast("Spesa eliminata"); closeSheet(); return sheet.onDone?.(); }
   try {
-    const expect = { description: t.description, amount: t.amount };
-    if (sheet.trip) await api("/api/trips/delete-expense", { method: "POST", body: { trip: sheet.trip, row: t.row, expect } });
-    else await api("/api/expenses/delete", { method: "POST", body: { sheet: t.sheet, row: t.row, expect } });
+    const expect = { description: t.description, amount: t.amount }, prev = { category: t.category, date: t.date };
+    if (sheet.trip) await api("/api/trips/delete-expense", { method: "POST", body: { trip: sheet.trip, row: t.row, expect, prev } });
+    else await api("/api/expenses/delete", { method: "POST", body: { sheet: t.sheet, row: t.row, expect, prev } });
     toast("Spesa eliminata");
     closeSheet();
     sheet.onDone?.();
@@ -1929,8 +2021,9 @@ async function loadBudget() {
     const m = await api("/api/months");
     // tutti i mesi col modello nuovo: quelli passati restano (più chiari) e si possono ancora guardare e cambiare
     const idx = m.months.findIndex((x) => x.sheet === m.current);
-    const opts = m.months.filter((x) => x.editable)
-      .map((x) => ({ label: x.sheet, sheet: x.sheet, past: idx >= 0 && m.months.indexOf(x) < idx }));
+    // nel Piano anche i mesi col modello vecchio (Settembre, Ottobre): si guardano soltanto, per confrontarli
+    const opts = m.months.filter((x) => x.editable || (budgetMode === "plan" && !x.future))
+      .map((x) => ({ label: x.sheet, sheet: x.sheet, past: idx >= 0 && m.months.indexOf(x) < idx, old: !x.editable }));
     // file nuovo: il mese in corso non esiste ancora, lo propongo per primo (si crea al salvataggio)
     if (!m.current && m.this && !opts.some((o) => o.label === m.this.label)) opts.unshift({ label: m.this.label, sheet: null, date: m.this.date });
     if (!m.next.sheet) opts.push({ label: m.next.label, sheet: null, date: m.next.date });
@@ -1948,6 +2041,7 @@ async function loadBudget() {
     if (profile.quiz?.obiettivo != null && saveFixed == null && !loadBudget.saveSet) setSave(QUIZ[4].opts[profile.quiz.obiettivo][2], null);
     renderQuiz();
     loadBalance();
+    if (budgetTarget.old) return showOldPlan();
     await fetchProposal();
   } catch (err) { $("prop-notes").innerHTML = `<li>${esc(failMsg(err))}</li>`; }
 }
@@ -2005,8 +2099,57 @@ $("budget-pills").addEventListener("click", (e) => {
   savePlan();  // le cifre appena scritte vanno nel mese di prima, non in quello nuovo
   budgetTarget = loadBudget.opts[+b.dataset.i];
   document.querySelectorAll("#budget-pills button").forEach((x) => x.classList.toggle("on", x === b));
-  budgetMode === "cats" ? loadCatManage() : fetchProposal();
+  budgetMode === "cats" ? loadCatManage() : budgetTarget.old ? showOldPlan() : fetchProposal();
 });
+
+// Mesi col modello vecchio (Settembre, Ottobre): niente piano da cambiare, ma si vede come avevi diviso il budget,
+// quanto hai speso in ogni categoria e quanto metti adesso, per confrontare.
+async function showOldPlan() {
+  const target = budgetTarget;
+  proposalData = null;
+  showPlanBar();
+  $("plan-main").hidden = true;
+  $("plan-old").hidden = false;
+  $("plan-old").innerHTML = `<div class="card"><p class="hint">Caricamento…</p></div>`;
+  let m, now = null;
+  try { m = await api("/api/month?sheet=" + encodeURIComponent(target.sheet)); }
+  catch (err) { $("plan-old").innerHTML = `<div class="card"><p class="empty">${esc(failMsg(err))}</p></div>`; return; }
+  const cur = loadBudget.opts.find((o) => !o.past && !o.old && o.sheet);
+  if (cur) try { now = await api("/api/categories?sheet=" + encodeURIComponent(cur.sheet)); } catch {}
+  if (target !== budgetTarget) return;  // nel frattempo hai scelto un altro mese
+  const s = m.summary, month = s.sheet;
+  const inc = s.income?.total || 0, diff = r2(s.budget - s.total), saved = r2(inc - s.total);
+  const nowOf = (cat) => now?.categories.find((c) => lc(c.category) === lc(cat));
+  const rows = s.categories.filter((c) => c.budget > 0 || c.total > 0).sort((a, b) => b.budget - a.budget || b.total - a.total);
+  const row = (c) => {
+    const pct = c.budget > 0 ? Math.min(100, (c.total / c.budget) * 100) : (c.total > 0 ? 100 : 0);
+    const over = c.total - c.budget > 0.005;
+    const share = s.budget > 0 && c.budget > 0 ? Math.round((c.budget / s.budget) * 100) : 0;
+    const n = nowOf(c.category);
+    const parts = [c.budget > 0 ? (over ? `sforato di ${eur(c.total - c.budget)}` : `avanzati ${eur(c.budget - c.total)}`) : "nessun budget",
+      share ? `${share}% del budget` : "", n && cur ? `a ${cur.label} ${n.budget ? eurB(n.budget) : "—"}` : ""].filter(Boolean);
+    return `<li><span class="emoji">${emoji(c.category)}</span>
+      <div><div class="line"><span>${esc(c.category)}</span><span>${eur(c.total)}${c.budget ? " / " + eurB(c.budget) : ""}</span></div>
+      <div class="bar"><i class="${over ? "over" : !c.budget ? "none" : ""}" style="width:${pct}%"></i></div>
+      <div class="left ${over ? "neg" : ""}">${parts.join(" · ")}</div></div></li>`;
+  };
+  $("plan-old").innerHTML = `<div class="col"><div class="card ladder hero">
+      <p class="big-label">A ${esc(month)} potevi spendere</p>
+      <div class="big-num">${eurB(inc || s.budget)}</div>
+      <ul class="ladder-rows">
+        <li><span>Diviso nelle categorie</span><b>${eurB(s.budget)}</b></li>
+        <li><span>Speso</span><b>${eur(s.total)}</b></li>
+        <li class="total"><span>${diff >= 0 ? "Avanzati dal budget" : "Sforato il budget di"}</span><b class="${sign(diff)}">${eur(Math.abs(diff))}</b></li>
+      </ul>
+      ${inc && Math.abs(saved - diff) > 0.005 ? `<p class="hint">${saved >= 0 ? `Hai messo da parte ${eur(saved)} delle entrate.` : `Hai speso ${eur(-saved)} più delle entrate.`}</p>` : ""}
+      <p class="hint">${esc(month)} usa il modello vecchio del file: qui si può solo guardare.</p>
+    </div></div>
+    <div class="col"><div class="card">
+      <h2>Come avevi diviso il budget</h2>
+      <p class="sub">Per ogni categoria: speso su budget, che parte del budget era${cur ? ` e quanto ci metti a ${esc(cur.label)}` : ""}.</p>
+      <ul class="cat-list">${rows.map(row).join("") || `<li class="empty" style="display:block">Nessun budget in questo mese.</li>`}</ul>
+    </div></div>`;
+}
 
 function setSave(rate, fixed) {
   saveRate = rate; saveFixed = fixed;
@@ -2058,6 +2201,8 @@ async function fetchProposal() {
   try { proposalData = await api("/api/budget/proposal?" + q); }
   catch (err) { $("prop-notes").innerHTML = `<li>${esc(failMsg(err))}</li>`; return; }
   const p = proposalData;
+  $("plan-main").hidden = false;
+  $("plan-old").hidden = true;
   propEdits = {}; propExtra = []; planOverIgnored = false;
   // entrate a lista (modello vuoto): voci libere; nel file con borsa/personale/famiglia restano i campi fissi
   incItems = Array.isArray(p.income.items) ? p.income.items.map((i) => ({ ...i })) : null;
@@ -3310,6 +3455,22 @@ $("trip-copy-btn").addEventListener("click", async () => {
   } catch (err) { toast(failMsg(err)); }
 });
 $("trip-back").addEventListener("click", () => loadTrips());
+$("trip-rename").addEventListener("click", async () => {
+  if (!online) return toast("Per cambiare il nome serve il Mac acceso");
+  const old = currentTrip;
+  const name = await askTripName(old);
+  if (!name) return;
+  try {
+    const r = await api("/api/trips/rename", { method: "POST", body: { name: old, new_name: name } });
+    // spese del viaggio ancora sul telefono: vanno nel viaggio col nome nuovo
+    setQueue(queue().map((e) => (e.trip === old ? { ...e, trip: r.name } : e)));
+    localStorage.removeItem(K.trip(old));
+    toast(`✓ Ora il viaggio si chiama ${r.name}`);
+    await loadTripsCache();
+    showTrip(r.name);
+    refresh();
+  } catch (err) { toast(failMsg(err)); }
+});
 $("trip-add").addEventListener("click", async () => {
   await loadTripsCache();
   openAdd({ trip: currentTrip, onDone: () => showTrip(currentTrip) });

@@ -207,3 +207,10 @@
 ## 2026-12-01 · Spese a rate visibili in Categorie (v53)
 - L'utente non vedeva l'abbonamento palestra (6 rate da 16,50 €) tra i "Pagamenti che si ripetono": è una spesa divisa in rate, non una regola. Ora la scheda si chiama "Pagamenti che si ripetono e a rate" e mostra le spese a rate (`/api/installments`) con rate pagate e prossima; tocco = Storico con tutte le rate.
 - Provato su copia (390 px): "A rate · 99,00 € in 6 · pagate 1 di 6 · prossima 6 dic (16,50 €)"; tocco → 6 spese, 99,00 €.
+
+## 2026-12-10 · Nome dei viaggi, spese a Mac spento, Settembre/Ottobre nel Piano (v54, per l'app dell'utente + amici)
+- **Cambia nome del viaggio** (✏️ sotto il titolo): foglio, riepilogo `Viaggi`, righe ✈️ dei mesi e formule aggiornati (`trips.rename`, `POST /api/trips/rename`).
+- **Spese salvate visibili a Mac spento**: dopo ogni spesa arrivata al Mac (anche dalla coda) il telefono riscarica le copie dei mesi e del viaggio toccati, Anno, Risparmi (`afterWrite`/`refreshCopies`). Prima una spesa di un viaggio o di un altro mese spariva spegnendo il Mac.
+- **Eliminare a Mac spento aggiorna i numeri**: oltre a Home e Storico ora anche Anno e, per le spese dei viaggi, la riga ✈️ del mese e la categoria Viaggi.
+- **Settembre e Ottobre nel Piano**, solo da guardare: entrate, budget per categoria, speso, avanzi/sforamenti, % del budget e confronto col mese in corso.
+- Provato su copia (8766, 390 px): spesa di viaggio e di Novembre salvate col Mac acceso → visibili a Mac spento; spese in coda inviate e poi Mac spento → ancora visibili; due eliminazioni a Mac spento → Home 317,60 → 306,39, Viaggi 68,45 → 65,24, Anno e riga ✈️ giusti, e uguali al file dopo l'invio; viaggio rinominato con totale del mese invariato; Settembre 1030 € / speso 972,10 / avanzati 57,90; nessun salvataggio sui mesi vecchi.
