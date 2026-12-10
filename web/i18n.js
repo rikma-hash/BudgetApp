@@ -33,6 +33,15 @@ const EXACT = {
   "Scegli prima la categoria con Modifica": "First choose the category with Edit", "Togli l'avviso": "Dismiss",
   "＋ Mese": "＋ Month", "Per aggiungere un mese serve il Mac acceso": "Adding a month needs the Mac on",
   "Nuovo viaggio": "New trip", "✈️ Nuovo viaggio…": "✈️ New trip…", "Nome del viaggio": "Trip name",
+  "Altre opzioni: dividi su più mesi, si ripete, nota": "More options: split over months, repeats, note", "Nota": "Note",
+  "Scrivi il budget di ogni categoria: si salva da solo.": "Write each category's budget: it saves by itself.", "ⓘ Da dove vengono le cifre consigliate": "ⓘ Where the suggested amounts come from",
+  "Sotto il nome c'è la cifra consigliata, calcolata da quanto spendi di solito in quella categoria e da quello che hai a disposizione. Toccala per usarla, oppure \"Usa i consigliati per tutte\".": "Under the name is the suggested amount, based on what you usually spend in that category and what you have available. Tap it to use it, or \"Use suggestions for all\".",
+  "🔔 Notifiche e Apple Pay": "🔔 Notifications and Apple Pay", "Promemoria serale": "Evening reminder", "Spese da Apple Pay": "Expenses from Apple Pay",
+  "Come collegarlo (si fa una volta sola)": "How to set it up (only once)", "🎨 Aspetto": "🎨 Appearance", "📱 App e Mac spento": "📱 App and Mac off",
+  "🔁 Spese fisse": "🔁 Fixed expenses", "Tutto quello che paghi in modo regolare. Tocca un nome per cambiarlo.": "Everything you pay regularly. Tap a name to change it.",
+  "Abbonamenti · ogni mese": "Subscriptions · monthly", "Si ripetono e a rate": "Repeating and in instalments", "Nessuno.": "None.",
+  "Interruttore acceso: la spesa si scrive da sola nel suo giorno. Spento: la scrivi tu.": "Switch on: the expense is logged by itself on its day. Off: you log it.",
+  "Per aggiungerne uno: nella schermata ＋ apri \"Altre opzioni\" e scegli \"Si ripete\" o \"Dividi su più mesi\".": "To add one: on the ＋ screen open \"More options\" and pick \"Repeats\" or \"Split over months\".",
   "🔔 Promemoria serale": "🔔 Evening reminder", "⏰ Ora": "⏰ Time", "Prova adesso": "Try it now", "Spegni il promemoria": "Turn off the reminder",
   "Attiva il promemoria": "Turn on the reminder", "✓ Promemoria attivo": "✓ Reminder on", "Promemoria spento": "Reminder off", "Per attivarlo serve il Mac acceso": "Turning it on needs the Mac on",
   "✓ Mandata: arriva tra pochi secondi": "✓ Sent: it arrives in a few seconds", "Non sono riuscito ad attivarlo: riprova dall'icona sulla Home": "Couldn't turn it on: try again from the Home Screen icon",
@@ -81,9 +90,9 @@ const EXACT = {
   "Versione nuova installata: l'app si riavvia…": "New version installed: the app is restarting…", "Hai già l'ultima versione": "You already have the latest version",
   "Proposto": "Proposed", "Messo": "Set", "Dovresti avere": "You should have", "Proposto (somma)": "Proposed (total)",
   "Messo ora (somma)": "Set now (total)", "Aggiusta": "Adjust", "Ignora": "Ignore", "Salva lo stesso": "Save anyway",
-  "Le categorie sono più di quello che puoi spendere. Salvo lo stesso? (Annulla e tocca Aggiusta per farle rientrare.)":
+  "Le categorie sono più di quello che hai a disposizione. Salvo lo stesso? (Annulla e tocca Aggiusta per farle rientrare.)":
     "The categories add up to more than you can spend. Save anyway? (Cancel and tap Adjust to fit them.)",
-  "✓ Categorie aggiustate: rientri in quello che puoi spendere": "✓ Categories adjusted: you're within what you can spend",
+  "✓ Categorie aggiustate: rientri in quello che hai a disposizione": "✓ Categories adjusted: you're within what you can spend",
   "Copia categorie e budget da": "Copy categories and budget from", "Nessuno": "None",
   "Il budget per categoria lo puoi cambiare dopo, dentro al viaggio.": "You can change the budget per category later, inside the trip.",
   "📋 Copia budget da un altro viaggio": "📋 Copy budget from another trip", "Copia budget": "Copy budget", "Copia": "Copy", "Da": "From",
@@ -302,6 +311,11 @@ const PATTERNS = [
   [/^Una modifica fatta a Mac spento non è andata: (.+)$/, "A change made with the Mac off didn't go through: $1"],
   [/^(.+) · sul telefono, arriva al Mac appena si accende$/, (m, a) => `${tr(a)} · on the phone, it reaches the Mac when it's on`],
   [/^Puoi spendere (.+) · nelle categorie (.+) · restano (.+)\.$/, "You can spend $1 · in categories $2 · $3 left."],
+  [/^Hai a disposizione (.+) · budget del mese (.+) · non assegnati (.+)\.$/, "Available $1 · month's budget $2 · $3 unassigned."],
+  [/^Hai a disposizione (.+) · budget del mese (.+) · ✓ tutto diviso\.$/, "Available $1 · month's budget $2 · ✓ all split."],
+  [/^A (.+) hai a disposizione$/, "Available in $1"], [/^Budget del mese (.+)$/, "Month's budget $1"], [/^non assegnati (.+)$/, "$1 unassigned"],
+  [/^\+ (.+) non assegnati a nessuna categoria: se non li usi, a fine mese li risparmi\.$/, "+ $1 not in any category: if you don't use it, you save it at month's end."],
+  [/^Le categorie superano di (.+) quello che hai a disposizione \((.+)\)\.$/, "Categories exceed what you have available ($2) by $1."],
   [/^⚠️ Puoi spendere (.+), nelle categorie ci sono (.+): sfori di (.+)\.$/, "⚠️ You can spend $1, categories have $2: over by $3."],
   [/^Puoi spendere (.+) · le altre categorie hanno (.+) · per questa restano (.+)\.$/, "You can spend $1 · other categories have $2 · $3 left for this one."],
   [/^⚠️ Con (.+) sfori di (.+): puoi spendere (.+) e le altre categorie hanno già (.+)\.$/, "⚠️ With $1 you're over by $2: you can spend $3 and the other categories already have $4."],
@@ -312,8 +326,8 @@ const PATTERNS = [
   [/^Il budget di (.+) a (.+) \((.+)\) va nei mesi che scegli\.$/, "The budget of $1 in $2 ($3) goes to the months you choose."],
   [/^✓ Budget (di .+ )?copiato in (\d+) (mese|mesi)$/, (m, c, n) => `✓ Budget ${c ? c.replace(/^di /, "of ") : ""}copied to ${n} ${n === "1" ? "month" : "months"}`],
   [/^Versione (\w+) · ultimo controllo (.+)$/, "Version $1 · last check $2"], [/^ultimo controllo (.+)$/, "last check $1"], [/^Versione ([0-9a-f]{7})$/, "Version $1"],
-  [/^⚠️ Le categorie superano di (.+) quello che puoi spendere\.$/, "⚠️ The categories exceed what you can spend by $1."],
-  [/^Le categorie superano di (.+) quello che puoi spendere \(hai scelto di ignorarlo\)\.$/, "The categories exceed what you can spend by $1 (you chose to ignore it)."],
+  [/^⚠️ Le categorie superano di (.+) quello che hai a disposizione\.$/, "⚠️ The categories exceed what you can spend by $1."],
+  [/^Le categorie superano di (.+) quello che hai a disposizione \(hai scelto di ignorarlo\)\.$/, "The categories exceed what you can spend by $1 (you chose to ignore it)."],
   [/^Ho abbassato le variabili, ma le spese fisse superano ancora di (.+)$/, "I lowered the variable ones, but fixed costs still exceed by $1"],
   [/^✓ Copiate (\d+) categorie da (.+)$/, "✓ Copied $1 categories from $2"],
   [/^ per (\d+) mesi · da (.+) a (.+)$/, " for $1 months · from $2 to $3"],
@@ -325,6 +339,10 @@ const PATTERNS = [
   [/^Ti restano questo mese(.*)$/, "Left this month$1"], [/^Hai superato il budget di(.*)$/, "Over budget by$1"],
   [/^Hai speso questo mese(.*)$/, "Spent this month$1"], [/^Speso (.+) di (.+)$/, "Spent $1 of $2"],
   [/^(\d+) giorni alla fine del mese$/, "$1 days to the end of the month"],
+  [/^Di solito spendi (.+) al mese, (.+) più di quanto hai a disposizione: per questo i consigliati delle spese variabili sono più bassi del (\d+)%\.$/, "You usually spend $1 a month, $2 more than you have available: so the suggested variable amounts are $3% lower."],
+  [/^Di solito spendi (.+) al mese, (.+) più di quanto hai a disposizione\.$/, "You usually spend $1 a month, $2 more than you have available."],
+  [/^Per starci dentro, le spese variabili consigliate sono più basse del (\d+)% rispetto al solito\.$/, "To fit, the suggested variable amounts are $1% lower than usual."],
+  [/^Altre (\d+) categori[ae] →$/, "$1 more →"],
   [/^sforato di (.+)$/, "over by $1"], [/^sforata in (\d+) mesi su (\d+)$/, "over budget in $1 of $2 months"],
   [/^Salva (.+) in (\d+) rate$/, "Save $1 in $2 instalments"], [/^Salva (.+)$/, "Save $1"],
   [/^Una rata al mese per (\d+) mesi, a partire dalla data scelta\.$/, "One instalment a month for $1 months, from the chosen date."],
@@ -349,7 +367,7 @@ const PATTERNS = [
   [/^Piano di (.+)$/, "Plan for $1"],
   [/^✓ Hai diviso tutto tra le categorie\. Risparmi (.+)\.$/, "✓ You've split everything among categories. You save $1."],
   [/^Ti restano (.+) da dividere tra le categorie\. Se li lasci così, risparmi (.+)\.$/, "You have $1 left to split among categories. If you leave it, you save $2."],
-  [/^Le categorie superano di (.+) quello che puoi spendere\.$/, "The categories exceed what you can spend by $1."],
+  [/^Le categorie superano di (.+) quello che hai a disposizione\.$/, "The categories exceed what you can spend by $1."],
   [/^(\d) di (\d) risposte$/, "$1 of $2 answers"], [/^(\d+) domande veloci$/, "$1 quick questions"],
   [/^✓ Budget salvato in (\d+) mesi \(da (.+)\)$/, "✓ Budget saved in $1 months (from $2)"], [/^✓ Budget di (.+) salvato$/, "✓ $1 budget saved"],
   [/^Media (.+) al mese$/, "Average $1 a month"], [/^(-?\d+)% delle entrate$/, "$1% of income"],
@@ -371,7 +389,7 @@ const PATTERNS = [
     "On average you budgeted $1 but you spend $2. With $3 you free up $4 for other things or savings."],
   [/^✓ A (.+) hai già messo (.+)$/, "✓ You already set $2 for $1"], [/^Usa (.+) a (.+?)( \(ora (.+)\))?$/, (m, a, b, c, d) => `Use ${a} for ${b}${c ? ` (now ${d})` : ""}`],
   [/^✓ (.+): (.+) a (.+)\. Controlla il Piano per il totale\.$/, "✓ $1: $2 for $3. Check the Plan for the total."],
-  [/^Leggo (.+)…$/, "Reading $1…"], [/^(.+) · giorno (\d+)( · a mano)?( · ✓ inserito)?( · arriva il (\d+))?$/, (m, eu, d, man, ok, a, d2) => `${eu} · day ${d}${man ? " · manual" : ""}${ok ? " · ✓ added" : ""}${a ? ` · due on the ${d2}` : ""}`],
+  [/^Leggo (.+)…$/, "Reading $1…"], [/^(.+) · giorno (\d+)( · la scrivi tu)?( · ✓ inserito)?( · arriva il (\d+))?$/, (m, eu, d, man, ok, a, d2) => `${eu} · day ${d}${man ? " · you log it" : ""}${ok ? " · ✓ added" : ""}${a ? ` · due on the ${d2}` : ""}`],
   [/^✓ Inseriti (\d+) abbonamenti: (.+)$/, "✓ Added $1 subscriptions: $2"], [/^✓ Inserito (.+)$/, "✓ Added $1"], [/^usato il (\d+)% · restano (.+)$/, "$1% used · $2 left"], [/^Versione (.+)$/, "Version $1"], [/^File salvati nel telefono \((\d+)\)$/, "Files saved on the phone ($1)"], [/^Dati salvati \((\d+) pagine\)$/, "Data saved ($1 pages)"],
   [/^Stai vedendo i dati del (.+): quello che cambi parte appena il Mac risponde\.$/, "You're seeing the data from $1: what you change is sent as soon as the Mac answers."],
   [/^(\d+) (?:spesa sembra già registrata|spese sembrano già registrate) \(stessa cifra, data vicina\): (?:l'ho lasciata|le ho lasciate) fuori\.$/,
@@ -409,7 +427,7 @@ const PATTERNS = [
 
 // pezzi che compaiono dentro frasi più lunghe (dati inclusi), sostituiti ovunque
 const FRAGMENTS = [[" · in attesa", " · waiting"], [" · spesso sforata", " · often over"], ["(senza affitto", "(without rent"],
-  ["(senza viaggi", "(without trips"], [", senza viaggi", ", without trips"], [" (nuova)", " (new)"]];
+  ["(entrate ", "(income "], ["(senza viaggi", "(without trips"], [", senza viaggi", ", without trips"], [" (nuova)", " (new)"]];
 
 const monthsToEn = (s) => s.replace(new RegExp(`\\b(${MONTHS_IT.join("|")})\\b`, "g"), (mo) => MONTHS_EN[MONTHS_IT.indexOf(mo)]);
 

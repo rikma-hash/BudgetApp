@@ -629,7 +629,7 @@ function go(name, opts = {}) {
 
 document.addEventListener("click", (e) => {
   const b = e.target.closest("[data-go]");
-  if (b) go(b.dataset.go);
+  if (b) go(b.dataset.go, b.dataset.month ? { month: b.dataset.month } : undefined);
 });
 window.addEventListener("hashchange", () => { if (openFromLink()) return; const h = location.hash.slice(1); if (h && h !== view) go(h); });
 
@@ -740,11 +740,19 @@ function renderHome() {
       <div class="big-num">${eur(s.total)}</div>
       <div class="meta"><span>Non hai ancora impostato il budget del mese.</span></div>
       <button class="primary cta" data-go="budget">Imposta il budget</button>`)
+    + unassignedLine(s, s0)
     + `<div class="week-box"><div><span>Oggi</span><b>${eur(todayTot)}</b></div><div><span>Questa settimana</span><b>${eur(weekTot)}</b></div></div>`;
 
   renderAlerts(s0.categories);
-  const cats = s.cats.filter((c) => c.total > 0 || c.budget > 0).sort((a, b) => b.total - a.total);
-  $("home-cats").innerHTML = cats.length ? cats.map(catRow).join("") : `<li class="empty" style="display:block">Ancora nessuna spesa.</li>`;
+  // le categorie già nel riquadro degli avvisi non si ripetono; qui solo le 4 dove spendi di più (le altre: Tutto →)
+  document.querySelectorAll("#home-cats-all").forEach((b) => { b.dataset.month = data.summary.sheet; });
+  const warned = new Set(alertList.map((c) => lc(c.category)));
+  const all = s.cats.filter((c) => c.total > 0 || c.budget > 0);
+  const cats = all.filter((c) => !warned.has(lc(c.category))).sort((a, b) => b.total - a.total);
+  const more = cats.length - HOME_CATS;
+  $("home-cats").innerHTML = !all.length ? `<li class="empty" style="display:block">Ancora nessuna spesa.</li>`
+    : cats.slice(0, HOME_CATS).map(catRow).join("")
+      + (more > 0 ? `<li class="more-row"><button type="button" class="text-btn" data-go="history" data-month="${esc(data.summary.sheet)}">Altre ${more} ${more === 1 ? "categoria" : "categorie"} →</button></li>` : "");
 
   const rows = [...queue().map((e) => ({ ...e, queued: true })), ...(data.recent || [])].slice(0, 5);
   homeRows = rows;
@@ -755,6 +763,26 @@ function renderHome() {
     if (t.trip && !t.queued) return go("trips", { trip: t.trip });
     openDetail(t, knownCats(), true, refresh);
   };
+}
+
+const HOME_CATS = 4;
+
+/** Sotto "Ti restano": i soldi del mese che non sono in nessuna categoria (come nel Piano), così i due numeri tornano. */
+function unassignedLine(s, s0) {
+  if (excluded.size || !(s.budget > 0) || !data?.summary?.income) return "";
+  if (!profile.loaded) {
+    if (!renderHome.askedProfile) {
+      renderHome.askedProfile = true;
+      api("/api/profile").then((p) => { if (!profile.loaded) { profile = { ...p, loaded: true }; renderHome(); } }).catch(() => {});
+    }
+    return "";
+  }
+  const avail = spendableFor(data.summary.sheet, data.summary.income);
+  if (avail == null || avail <= 0) return "";
+  const free = avail - s0.budget;
+  if (free >= 0.5) return `<p class="hero-note">+ ${eurB(free)} non assegnati a nessuna categoria: se non li usi, a fine mese li risparmi.</p>`;
+  if (free <= -0.5) return `<p class="hero-note neg">Le categorie superano di ${eurB(-free)} quello che hai a disposizione (${eurB(avail)}).</p>`;
+  return "";
 }
 
 // avviso nella Home: categorie oltre l'80% del budget (o sforate). Affitto, abbonamenti e viaggi si pagano
@@ -907,6 +935,7 @@ async function openAdd(opts = {}) {
   $("sheet-title").textContent = "Nuova spesa";
   $("sheet-delete").hidden = true;
   $("amount").value = ""; $("desc").value = ""; $("note").value = "";
+  $("more-opts").open = false;
   suggestions = []; selected = null; manualPick = false; catTapped = false; $("hint").textContent = "";
   setDay("0", today());
   setDayEnabled(true);
@@ -966,6 +995,7 @@ function setWhere(trip) {
   $("sheet-title").textContent = sheet.mode === "edit" ? "Modifica spesa" : trip ? `${LANG === "en" ? "Expense" : "Spesa"} · ${trip}` : "Nuova spesa";
   $("split-box").hidden = sheet.mode === "edit" || !!trip;
   $("repeat-box").hidden = sheet.mode === "edit" || !!trip;
+  syncMoreOpts();
   $("frequent").hidden = !!trip || sheet.mode === "edit" || !!$("desc").value.trim() || !quickItems.length;
   if (!manualPick || (selected && !sheet.cats.some((c) => c.toLowerCase() === selected.category.toLowerCase()))) {
     selected = null; manualPick = false; catTapped = false;
@@ -980,6 +1010,15 @@ $("where-pills").addEventListener("click", (e) => {
   setWhere(b.dataset.where || null);
   if ($("desc").value.trim()) fetchSuggest($("desc").value.trim(), false);  // anche nei viaggi, tra le loro categorie
 });
+
+/** Opzioni usate di rado (rate, ripetizione, nota) chiuse sotto "Altre opzioni"; il titolo dice cosa c'è dentro. */
+function syncMoreOpts() {
+  const full = !$("split-box").hidden;
+  $("more-sum").textContent = full ? "Altre opzioni: dividi su più mesi, si ripete, nota" : "Aggiungi una nota";
+  const split = document.querySelector("#split-pills button.on")?.dataset.n;
+  const rep = document.querySelector("#rep-pills button.on")?.dataset.rep;
+  if (full && ((split && split !== "1") || rep)) $("more-opts").open = true;
+}
 
 function openEdit(t, cats, editable, onDone, trip = null) {
   sheet = { mode: "edit", cats, editable, tx: t, onDone, trip };
@@ -999,6 +1038,8 @@ function openEdit(t, cats, editable, onDone, trip = null) {
   $("where").hidden = true;
   $("split-box").hidden = true;
   $("repeat-box").hidden = true;
+  $("more-opts").open = !!t.note;
+  syncMoreOpts();
   renderCats();
   showSheet();
 }
@@ -1719,16 +1760,24 @@ let histMode = "month";
 let monthsInfo = null;
 let monthData = null;
 let catFilter = null;
+// mese scelto nello Storico: vale finché l'app resta aperta; riaprendola si riparte dal mese in corso
+let histMonth = null;
+
+/** Il mese scelto al centro della riga di pillole, con i vicini visibili ai lati. */
+function centerPill(row) {
+  const on = row.querySelector("button.on");
+  if (on) row.scrollLeft = Math.max(0, on.offsetLeft - (row.clientWidth - on.offsetWidth) / 2);
+}
 
 async function loadHistory(opts = {}) {
   if (opts.category) { catFilter = opts.category; histMode = "month"; }
-  if (opts.month) { store.set("month", opts.month); histMode = "month"; }
+  if (opts.month) { histMonth = opts.month; histMode = "month"; }
   setHistMode(histMode);
   try {
     monthsInfo = await api("/api/months");
     if (histMode === "year") return loadYear();
     const sheets = monthsInfo.months.map((m) => m.sheet);
-    let cur = store.get("month", null);
+    let cur = histMonth;
     if (!sheets.includes(cur)) cur = monthsInfo.current || sheets.at(-1);
     if (opts.category && monthsInfo.current) cur = monthsInfo.current;
     await showMonth(cur, !!opts.category);
@@ -1808,12 +1857,13 @@ $("history-seg").addEventListener("click", (e) => {
 });
 
 async function showMonth(sheetName, keepFilter) {
-  store.set("month", sheetName);
+  histMonth = sheetName;
   if (!keepFilter) catFilter = null;
-  const ordered = [...monthsInfo.months.filter((m) => !m.future).reverse(), ...monthsInfo.months.filter((m) => m.future)];
-  $("month-pills").innerHTML = ordered.map((m) =>
+  // in ordine di calendario (come nel Budget); i mesi che devono ancora venire sono più chiari
+  $("month-pills").innerHTML = monthsInfo.months.map((m) =>
     `<button data-sheet="${esc(m.sheet)}" class="${m.sheet === sheetName ? "on" : ""} ${m.future ? "future" : ""}">${esc(m.sheet)}</button>`).join("")
     + ADD_MONTH_PILL;
+  centerPill($("month-pills"));
   monthData = await api("/api/month?sheet=" + encodeURIComponent(sheetName));
   renderMonth();
 }
@@ -1836,7 +1886,7 @@ document.addEventListener("click", async (e) => {
   const sheetName = await addMonth();
   b.disabled = false;
   if (!sheetName) return;
-  if (view === "history") { store.set("month", sheetName); loadHistory(); }
+  if (view === "history") { histMonth = sheetName; loadHistory(); }
   if (view === "budget") { budgetTarget = { label: sheetName, sheet: sheetName }; await loadBudget(); }
 });
 
@@ -2050,7 +2100,7 @@ let propExtra = [];         // categorie aggiunte dal piano (es. "Altro"), creat
 let profile = {};
 
 // Quiz: ogni risposta moltiplica la media storica delle categorie che contengono la parola chiave.
-// Il totale resta quello che puoi spendere: il quiz sposta i soldi tra le categorie variabili.
+// Il totale resta quello che hai a disposizione: il quiz sposta i soldi tra le categorie variabili.
 const QUIZ = [
   { id: "cucina", q: "Quanto cucini a casa?", opts: [
     ["Quasi sempre", { spesa: 1.1, mensa: 0.8, "fast food": 0.7, ristor: 0.7 }], ["A volte", {}],
@@ -2106,7 +2156,7 @@ async function loadBudget() {
     const idx = m.months.findIndex((x) => x.sheet === m.current);
     // nel Piano anche i mesi col modello vecchio (Settembre, Ottobre): si guardano soltanto, per confrontarli
     const opts = m.months.filter((x) => x.editable || (budgetMode === "plan" && !x.future))
-      .map((x) => ({ label: x.sheet, sheet: x.sheet, past: idx >= 0 && m.months.indexOf(x) < idx, old: !x.editable }));
+      .map((x) => ({ label: x.sheet, sheet: x.sheet, past: idx >= 0 && m.months.indexOf(x) < idx, old: !x.editable, future: !!x.future }));
     // file nuovo: il mese in corso non esiste ancora, lo propongo per primo (si crea al salvataggio)
     if (!m.current && m.this && !opts.some((o) => o.label === m.this.label)) opts.unshift({ label: m.this.label, sheet: null, date: m.this.date });
     if (!m.next.sheet) opts.push({ label: m.next.label, sheet: null, date: m.next.date });
@@ -2114,10 +2164,9 @@ async function loadBudget() {
     loadBudget.months = m.months;
     if (!budgetTarget || !opts.some((o) => o.label === budgetTarget.label)) budgetTarget = opts.find((o) => !o.past) || opts.at(-1);
     $("budget-pills").innerHTML = opts.map((o, i) =>
-      `<button data-i="${i}" class="${o.label === budgetTarget.label ? "on" : ""} ${o.past ? "past" : ""}">${esc(o.label)}</button>`).join("")
+      `<button data-i="${i}" class="${o.label === budgetTarget.label ? "on" : ""} ${o.past ? "past" : ""} ${o.future ? "future" : ""}">${esc(o.label)}</button>`).join("")
       + (opts.at(-1)?.sheet ? ADD_MONTH_PILL : "");
-    const on = $("budget-pills").querySelector("button.on");  // il mese scelto ben visibile, i passati a sinistra
-    if (on) $("budget-pills").scrollLeft = on.offsetLeft - 16;
+    centerPill($("budget-pills"));  // il mese scelto al centro, come nello Storico
     if (budgetMode === "cats") return loadCatManage();
     // se il profilo non arriva tengo quello che ho: prima diventava vuoto e il piano metteva il 10% da solo
     try { profile = { ...(await api("/api/profile")), loaded: true }; } catch {}
@@ -2407,8 +2456,10 @@ function renderProposal(keepSaveInput = false) {
   const spendable = base - save + (useCarry ? carry : 0);
   const notes = [];
   if (!p.history_used.length) notes.push("Non ci sono ancora mesi conclusi: parto dai budget attuali.");
-  if (avgTot > spendable && spendable > 0) notes.push(`Di solito spendi ${eur0(avgTot)} al mese, più di quanto puoi spendere (${eur0(spendable)}).`);
-  if (rawSum && k < 0.85) notes.push(`Per starci dentro, le spese variabili scendono del ${Math.round((1 - k) * 100)}% rispetto al solito.`);
+  // una nota sola: quanto spendi di solito rispetto a quello che hai, e di quanto scendono i consigliati
+  const cut = rawSum && k < 0.85 ? Math.round((1 - k) * 100) : 0;
+  if (avgTot > spendable && spendable > 0) notes.push(`Di solito spendi ${eur0(avgTot)} al mese, ${eur0(avgTot - spendable)} più di quanto hai a disposizione` + (cut ? `: per questo i consigliati delle spese variabili sono più bassi del ${cut}%.` : "."));
+  else if (cut) notes.push(`Per starci dentro, le spese variabili consigliate sono più basse del ${cut}% rispetto al solito.`);
   $("prop-notes").innerHTML = notes.map((n) => `<li>${esc(n)}</li>`).join("");
 
   // due colonne: la cifra proposta (riferimento) e il tuo budget (si scrive qui e si salva da solo)
@@ -2472,17 +2523,17 @@ function updatePropTotal() {
   $("settings-state").textContent = capFirst(parts.join(" · "));
   const pct = spendable > 0 ? Math.min(100, (assigned / spendable) * 100) : 100;
   const status = left < -0.005 ? `<span class="neg">sfori di ${eurB(-left)}</span>` : Math.abs(left) < 0.005 ? `<span class="pos">✓ tutto diviso</span>`
-    : `<span class="pos">avanzano ${eurB(left)}</span>`;
-  $("plan-ladder").innerHTML = `<p class="big-label">A ${esc(month)} puoi spendere</p>
+    : `<span class="pos">non assegnati ${eurB(left)}</span>`;
+  $("plan-ladder").innerHTML = `<p class="big-label">A ${esc(month)} hai a disposizione</p>
     <div class="big-num ${spendable < 0 ? "neg" : ""}">${eurB(spendable)}</div>
     <p class="sav-line">${capFirst(parts.join(" · "))} · <button type="button" class="text-btn" data-open-settings>Cambia</button></p>
     <div class="progress"><i class="${left < -0.005 ? "over" : ""}" style="width:${pct}%"></i></div>
-    <div class="meta"><span>Nelle categorie ${eurB(assigned)}</span>${status}</div>
+    <div class="meta"><span>Budget del mese ${eurB(assigned)}</span>${status}</div>
     <div class="ladder-foot ${left < -0.005 ? "neg" : ""}">${base <= 0 ? "Inizia scrivendo le entrate del mese: tocca Cambia."
       : Math.abs(left) < 0.005 ? `✓ Hai diviso tutto tra le categorie. Risparmi ${eur0(save)}.${carryNote}`
       : left > 0 ? `Se non li metti in nessuna categoria, a fine mese risparmi ${eurB(finalSave)}.${carryNote}`
-      : planOverIgnored ? `Le categorie superano di ${eurB(-left)} quello che puoi spendere (hai scelto di ignorarlo).`
-      : `⚠️ Le categorie superano di ${eurB(-left)} quello che puoi spendere.
+      : planOverIgnored ? `Le categorie superano di ${eurB(-left)} quello che hai a disposizione (hai scelto di ignorarlo).`
+      : `⚠️ Le categorie superano di ${eurB(-left)} quello che hai a disposizione.
         <div class="over-actions"><button type="button" class="primary" id="over-fix">Aggiusta</button>
         <button type="button" class="secondary" id="over-ignore">Ignora</button></div>`}</div>`;
 }
@@ -2508,7 +2559,7 @@ $("plan-ladder").addEventListener("click", (e) => {
   renderProposal();
   scheduleSave();
   const still = vals.reduce((a, b) => a + b, 0) - spendable;
-  toast(still > 0.5 ? `Ho abbassato le variabili, ma le spese fisse superano ancora di ${eur0(still)}` : "✓ Categorie aggiustate: rientri in quello che puoi spendere");
+  toast(still > 0.5 ? `Ho abbassato le variabili, ma le spese fisse superano ancora di ${eur0(still)}` : "✓ Categorie aggiustate: rientri in quello che hai a disposizione");
 });
 
 $("prop-list").addEventListener("click", (e) => {
@@ -3130,7 +3181,7 @@ async function loadSubs() {
   const today = new Date().getDate();
   const isCurrent = subsData.sheet && data?.summary?.sheet === subsData.sheet;
   $("subs-list").innerHTML = subsData.items.map((x, i) => {
-    const state = !x.auto ? " · a mano" : x.done ? " · ✓ inserito" : isCurrent && x.day > today ? ` · arriva il ${x.day}` : "";
+    const state = !x.auto ? " · la scrivi tu" : x.done ? " · ✓ inserito" : isCurrent && x.day > today ? ` · arriva il ${x.day}` : "";
     return `<li class="sub-row"><button type="button" class="pick" data-i="${i}"><span class="emoji">🔁</span>
       <span class="name">${esc(x.name)}<small class="tag-sub">${eur(x.amount)} · giorno ${x.day}${state}</small></span></button>
       <label class="toggle" aria-label="Automatico ${esc(x.name)}"><input type="checkbox" data-auto="${i}" ${x.auto ? "checked" : ""}><i></i></label></li>`;
@@ -3201,7 +3252,7 @@ async function loadRep() {
   try { repData = (await api("/api/recurring")).items || []; }
   catch (err) { $("rep-list").innerHTML = `<li class="empty" style="display:block">${esc(failMsg(err))}</li>`; return; }
   $("rep-list").innerHTML = repData.map((x, i) => `<li><button type="button" class="pick" data-i="${i}">
-    <span class="emoji">${emoji(x.category)}</span><span class="name">${esc(x.name)}<small class="tag-sub">${eur(x.amount)} · ${esc(repEveryText(x))}${x.end !== "never" ? " · " + esc(repEndText(x)) : ""} · ${esc(x.next ? "prossima " + fmtShortDay(x.next) : "finito")}</small></span></button></li>`).join("")
+    <span class="emoji">${emoji(x.category)}</span><span class="name">${esc(x.name)}<small class="tag-sub">Si ripete · ${eur(x.amount)} · ${esc(repEveryText(x))}${x.end !== "never" ? " · " + esc(repEndText(x)) : ""} · ${esc(x.next ? "prossima " + fmtShortDay(x.next) : "finito")}</small></span></button></li>`).join("")
     || "";
   // spese divise in rate (＋ › Dividi): non si ripetono da sole, le rate sono già scritte nei mesi, ma qui si vedono insieme
   let inst = [];
@@ -3209,7 +3260,7 @@ async function loadRep() {
   loadRep.inst = inst;
   $("rep-list").innerHTML += inst.map((g, i) => `<li><button type="button" class="pick" data-inst="${i}">
     <span class="emoji">${emoji(g.category)}</span><span class="name">${esc(g.name)}<small class="tag-sub">A rate · ${eur(g.total)} in ${g.count} · pagate ${g.paid} di ${g.count}${g.next ? ` · prossima ${fmtShortDay(g.next.date)} (${eur(g.next.amount)})` : " · finita"}</small></span></button></li>`).join("");
-  if (!repData.length && !inst.length) $("rep-list").innerHTML = `<li class="empty" style="display:block">Nessuno. Nella schermata ＋ scegli "Si ripete" o "Dividi su più mesi".</li>`;
+  if (!repData.length && !inst.length) $("rep-list").innerHTML = `<li class="empty" style="display:block">Nessuno.</li>`;
 }
 async function openRule(x) {
   const res = await editRepeat(x, { rule: x });
@@ -3257,8 +3308,8 @@ async function loadCatManage() {
       const rip = r.income.riporto || 0;
       const why = `entrate ${eurB(r.income.base ?? tot)}${Math.abs(rip) > 0.005 ? ` ${rip > 0 ? "+" : "−"} ${eurB(Math.abs(rip))} ${rip > 0 ? "surplus" : "deficit"}` : ""}${put > 0.005 ? ` − ${eurB(put)} da mettere da parte` : ""}`;
       $("cat-avail").textContent = sum - avail > 0.005
-        ? `⚠️ Le categorie (${eurB(sum)}) superano di ${eurB(sum - avail)} quello che puoi spendere: ${eurB(avail)} (${why}). Abbassane qualcuna o cambia il Piano.`
-        : `Puoi spendere ${eurB(avail)} (${why}) · nelle categorie ${eurB(sum)} · ${Math.abs(avail - sum) < 0.005 ? "✓ tutto diviso" : `restano ${eurB(avail - sum)}`}.`;
+        ? `⚠️ Le categorie (${eurB(sum)}) superano di ${eurB(sum - avail)} quello che hai a disposizione: ${eurB(avail)} (${why}). Abbassane qualcuna o cambia il Piano.`
+        : `Hai a disposizione ${eurB(avail)} (${why}) · budget del mese ${eurB(sum)} · ${Math.abs(avail - sum) < 0.005 ? "✓ tutto diviso" : `non assegnati ${eurB(avail - sum)}`}.`;
     }
   } catch (err) { $("cat-manage").innerHTML = `<li class="empty">${esc(failMsg(err))}</li>`; }
 }

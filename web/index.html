@@ -12,7 +12,7 @@
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/static/icon-180.png">
 <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="/static/style.css?v=56">
+<link rel="stylesheet" href="/static/style.css?v=57">
 <script>
   try {
     const p = JSON.parse(localStorage.getItem("prefs") || "{}");
@@ -63,7 +63,7 @@
     <div class="excl" id="home-excl"></div>
 
     <div class="card">
-      <div class="card-head"><h2>Categorie</h2><button class="text-btn" data-go="history">Tutto →</button></div>
+      <div class="card-head"><h2>Categorie</h2><button class="text-btn" id="home-cats-all" data-go="history">Tutto →</button></div>
       <ul class="cat-list" id="home-cats"></ul>
     </div>
 
@@ -135,7 +135,9 @@
 </div><div class="col">
     <div class="card step">
       <h2>Dividi tra le categorie</h2>
-      <p class="sub">Scrivi quanto vuoi spendere in ogni categoria: si salva da solo. Sotto il nome c'è la cifra consigliata in base a quanto spendi di solito: toccala per usarla.</p>
+      <p class="sub">Scrivi il budget di ogni categoria: si salva da solo.</p>
+      <details class="info"><summary>ⓘ Da dove vengono le cifre consigliate</summary>
+        <p class="hint">Sotto il nome c'è la cifra consigliata, calcolata da quanto spendi di solito in quella categoria e da quello che hai a disposizione. Toccala per usarla, oppure "Usa i consigliati per tutte".</p></details>
       <ul class="notes" id="prop-notes"></ul>
       <ul class="budget-list" id="prop-list"></ul>
       <button type="button" class="secondary" id="prop-use">✨ Usa i consigliati per tutte</button>
@@ -198,15 +200,15 @@
         <button type="button" class="secondary" id="cat-copy-all">📋 Copia il budget del mese in altri mesi</button>
       </div>
       <div class="card">
-        <h2>💳 Abbonamenti</h2>
-        <p class="sub">Quelli accesi diventano da soli una spesa in Abbonamenti, ogni mese nel loro giorno. Tocca il nome per cambiarlo.</p>
+        <h2>🔁 Spese fisse</h2>
+        <p class="sub">Tutto quello che paghi in modo regolare. Tocca un nome per cambiarlo.</p>
+        <p class="group-label">Abbonamenti · ogni mese</p>
+        <p class="hint">Interruttore acceso: la spesa si scrive da sola nel suo giorno. Spento: la scrivi tu.</p>
         <ul class="cat-pick manage subs" id="subs-list"></ul>
         <button type="button" class="secondary" id="subs-add">＋ Nuovo abbonamento</button>
-      </div>
-      <div class="card">
-        <h2>🔁 Pagamenti che si ripetono e a rate</h2>
-        <p class="sub">Quelli che si ripetono entrano da soli (es. una tassa ogni 3 mesi); quelli a rate sono già scritti, una rata per mese. Si creano dal ＋ con "Si ripete" o "Dividi su più mesi".</p>
+        <p class="group-label">Si ripetono e a rate</p>
         <ul class="cat-pick manage subs" id="rep-list"></ul>
+        <p class="hint">Per aggiungerne uno: nella schermata ＋ apri "Altre opzioni" e scegli "Si ripete" o "Dividi su più mesi".</p>
       </div>
     </div>
 
@@ -271,62 +273,73 @@
       <h1>Impostazioni</h1>
       <p class="sub">Valgono per questo dispositivo (iPhone e Mac si impostano a parte).</p>
     </header>
-    <div class="card">
-      <h2>🔔 Promemoria serale</h2>
-      <p class="sub">Una notifica "Hai registrato le spese di oggi?" all'ora che scegli, solo se quel giorno non hai registrato niente. Serve il Mac acceso a quell'ora.</p>
-      <div id="remind-box"><p class="hint">Controllo…</p></div>
-    </div>
-    <div class="card">
-      <h2>💳 Spese da Apple Pay</h2>
-      <p class="sub">Dopo ogni pagamento con il Wallet si apre la schermata ＋ già compilata (importo, negozio, categoria suggerita): controlli e tocchi Salva.</p>
-      <ol class="steps">
-        <li>Tocca <b>Copia il link</b> qui sotto.</li>
-        <li>Apri l'app <b>Comandi</b> › <b>Automazione</b> › <b>＋</b> › <b>Wallet</b>: scegli le tue carte, poi <b>Esegui immediatamente</b> › Avanti.</li>
-        <li>Scegli <b>Nuovo comando vuoto</b>, aggiungi l'azione <b>Apri URL</b> e incolla il link.</li>
-        <li>Nel link tocca <b>IMPORTO</b> e sostituiscilo con la variabile <b>Importo</b>; poi <b>NEGOZIO</b> con <b>Esercente</b>. Fine.</li>
-      </ol>
-      <input class="desc" id="applepay-link" readonly aria-label="Link per Comandi">
-      <button type="button" class="secondary" id="applepay-copy">📋 Copia il link</button>
-      <p class="hint">Il link si apre in Safari: se il Mac è spento la spesa resta in attesa in Safari e parte la prossima volta che lo apri lì.</p>
-    </div>
-    <div class="card">
-      <h2>Uso con il Mac spento</h2>
-      <div id="offline-check"><p class="hint">Controllo…</p></div>
-    </div>
-    <div class="card">
-      <h2>Aggiornamenti</h2>
-      <div id="upd-box"><p class="hint">Controllo…</p></div>
-    </div>
-    <div class="card">
-      <h2>Lingua</h2>
-      <div class="seg" id="set-lang">
-        <button type="button" data-v="it">🇮🇹 Italiano</button><button type="button" data-v="en">🇬🇧 English</button>
+    <div class="card set-group">
+      <h2>🔔 Notifiche e Apple Pay</h2>
+      <div class="set-block">
+        <h3>Promemoria serale</h3>
+        <p class="sub">Una notifica "Hai registrato le spese di oggi?" all'ora che scegli, solo se quel giorno non hai registrato niente. Serve il Mac acceso a quell'ora.</p>
+        <div id="remind-box"><p class="hint">Controllo…</p></div>
       </div>
-      <p class="hint">Le parole dell'app. Categorie, descrizioni e file Excel restano come li hai scritti.</p>
-    </div>
-    <div class="card">
-      <h2>Tema</h2>
-      <div class="seg" id="set-theme">
-        <button type="button" data-v="auto">Automatico</button><button type="button" data-v="light">Chiaro</button><button type="button" data-v="dark">Scuro</button>
-      </div>
-      <p class="hint">Automatico segue il telefono (chiaro di giorno, scuro di sera se l'hai impostato così).</p>
-    </div>
-    <div class="card">
-      <h2>Colore</h2>
-      <div class="swatches" id="set-accent"></div>
-    </div>
-    <div class="card">
-      <h2>Dimensione del testo</h2>
-      <div class="seg" id="set-size">
-        <button type="button" data-v="normal">Normale</button><button type="button" data-v="large">Grande</button><button type="button" data-v="xl">Molto grande</button>
+      <div class="set-block">
+        <h3>💳 Spese da Apple Pay</h3>
+        <p class="sub">Dopo ogni pagamento con il Wallet si apre la schermata ＋ già compilata (importo, negozio, categoria suggerita): controlli e tocchi Salva.</p>
+        <details class="info"><summary>Come collegarlo (si fa una volta sola)</summary>
+        <ol class="steps">
+          <li>Tocca <b>Copia il link</b> qui sotto.</li>
+          <li>Apri l'app <b>Comandi</b> › <b>Automazione</b> › <b>＋</b> › <b>Wallet</b>: scegli le tue carte, poi <b>Esegui immediatamente</b> › Avanti.</li>
+          <li>Scegli <b>Nuovo comando vuoto</b>, aggiungi l'azione <b>Apri URL</b> e incolla il link.</li>
+          <li>Nel link tocca <b>IMPORTO</b> e sostituiscilo con la variabile <b>Importo</b>; poi <b>NEGOZIO</b> con <b>Esercente</b>. Fine.</li>
+        </ol>
+        <input class="desc" id="applepay-link" readonly aria-label="Link per Comandi">
+        <button type="button" class="secondary" id="applepay-copy">📋 Copia il link</button>
+        <p class="hint">Il link si apre in Safari: se il Mac è spento la spesa resta in attesa in Safari e parte la prossima volta che lo apri lì.</p>
+        </details>
       </div>
     </div>
-    <div class="card">
-      <h2>Pagina iniziale</h2>
-      <div class="seg" id="set-start">
-        <button type="button" data-v="home">Home</button><button type="button" data-v="history">Storico</button><button type="button" data-v="budget">Budget</button>
+    <div class="card set-group">
+      <h2>🎨 Aspetto</h2>
+      <div class="set-block">
+        <h3>Lingua</h3>
+        <div class="seg" id="set-lang">
+          <button type="button" data-v="it">🇮🇹 Italiano</button><button type="button" data-v="en">🇬🇧 English</button>
+        </div>
+        <p class="hint">Le parole dell'app. Categorie, descrizioni e file Excel restano come li hai scritti.</p>
       </div>
-      <p class="hint">La schermata che si apre quando avvii l'app.</p>
+      <div class="set-block">
+        <h3>Tema</h3>
+        <div class="seg" id="set-theme">
+          <button type="button" data-v="auto">Automatico</button><button type="button" data-v="light">Chiaro</button><button type="button" data-v="dark">Scuro</button>
+        </div>
+        <p class="hint">Automatico segue il telefono (chiaro di giorno, scuro di sera se l'hai impostato così).</p>
+      </div>
+      <div class="set-block">
+        <h3>Colore</h3>
+        <div class="swatches" id="set-accent"></div>
+      </div>
+      <div class="set-block">
+        <h3>Dimensione del testo</h3>
+        <div class="seg" id="set-size">
+          <button type="button" data-v="normal">Normale</button><button type="button" data-v="large">Grande</button><button type="button" data-v="xl">Molto grande</button>
+        </div>
+      </div>
+      <div class="set-block">
+        <h3>Pagina iniziale</h3>
+        <div class="seg" id="set-start">
+          <button type="button" data-v="home">Home</button><button type="button" data-v="history">Storico</button><button type="button" data-v="budget">Budget</button>
+        </div>
+        <p class="hint">La schermata che si apre quando avvii l'app.</p>
+      </div>
+    </div>
+    <div class="card set-group">
+      <h2>📱 App e Mac spento</h2>
+      <div class="set-block">
+        <h3>Uso con il Mac spento</h3>
+        <div id="offline-check"><p class="hint">Controllo…</p></div>
+      </div>
+      <div class="set-block">
+        <h3>Aggiornamenti</h3>
+        <div id="upd-box"><p class="hint">Controllo…</p></div>
+      </div>
     </div>
   </section>
 
@@ -403,14 +416,6 @@
     <input class="desc" id="desc" list="desc-list" placeholder="Cosa hai comprato?" aria-label="Descrizione">
     <datalist id="desc-list"></datalist>
 
-    <div class="frequent" id="frequent">
-      <p class="label">Frequenti</p>
-      <div class="pills small" id="freq-pills"></div>
-    </div>
-
-    <p class="label">Categoria <span class="hint" id="hint"></span></p>
-    <ul class="cat-pick" id="cat-grid"></ul>
-
     <p class="label">Quando</p>
     <div class="seg" id="day-seg">
       <button type="button" data-day="0" class="on">Oggi</button>
@@ -419,6 +424,16 @@
     </div>
     <input type="date" id="date" class="date" hidden>
 
+    <div class="frequent" id="frequent">
+      <p class="label">Frequenti</p>
+      <div class="pills small" id="freq-pills"></div>
+    </div>
+
+    <p class="label">Categoria <span class="hint" id="hint"></span></p>
+    <ul class="cat-pick" id="cat-grid"></ul>
+
+    <details class="extra" id="more-opts">
+      <summary id="more-sum">Altre opzioni: dividi su più mesi, si ripete, nota</summary>
     <div id="split-box">
       <p class="label">Dividi su più mesi</p>
       <div class="pills" id="split-pills">
@@ -446,8 +461,7 @@
       <p class="hint" id="rep-hint"></p>
     </div>
 
-    <details class="extra">
-      <summary>Aggiungi una nota</summary>
+      <p class="label">Nota</p>
       <input id="note" placeholder="Nota (facoltativa)">
     </details>
 
@@ -669,7 +683,7 @@
 </dialog>
 
 <div id="toast" role="status"></div>
-<script src="/static/i18n.js?v=56"></script>
-<script src="/static/app.js?v=56"></script>
+<script src="/static/i18n.js?v=57"></script>
+<script src="/static/app.js?v=57"></script>
 </body>
 </html>

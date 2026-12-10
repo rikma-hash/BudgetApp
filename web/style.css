@@ -678,3 +678,20 @@ body.has-plan-bar { padding-bottom: calc(env(safe-area-inset-bottom) + 170px); }
 
 /* passi numerati nelle Impostazioni (Apple Pay) */
 .steps { margin: 8px 0 12px; padding-left: 22px; display: grid; gap: 6px; font-size: 15px; line-height: 1.35; }
+.hero .hero-note { margin: 2px 0 0; color: var(--muted); font-size: 13px; line-height: 1.35; }
+.hero .hero-note.neg { color: var(--bad); }
+.cat-list li.more-row { display: block; padding: 10px 0 2px; text-align: center; }
+.card .group-label { margin: 14px 0 0; font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.card .group-label + .hint { margin: 2px 0 0; }
+details.info summary { color: var(--accent); font-size: 14px; font-weight: 600; cursor: pointer; padding: 2px 0; }
+details.info .hint { margin: 6px 0 0; line-height: 1.4; }
+.set-group .set-block { border-top: 1px solid var(--line); padding-top: 14px; margin-top: 14px; display: grid; gap: 8px; }
+.set-group h2 + .set-block { border-top: 0; padding-top: 0; margin-top: 6px; }
+.set-group h3 { margin: 0; font-size: 16px; }
+.set-group .set-block > .sub, .set-group .set-block > .hint { margin: 0; }
+details.info[open] { display: grid; gap: 10px; }
+/* righe scorrevoli dentro "Altre opzioni": senza min-width 0 allargano la schermata ＋ */
+#more-opts, #more-opts > *, details.info > * { min-width: 0; max-width: 100%; }
+#more-opts[open] { grid-template-columns: minmax(0, 1fr); }
+#more-opts > div, #more-opts > input { width: 100%; }
+#more-opts::details-content { min-width: 0; max-width: 100%; }
