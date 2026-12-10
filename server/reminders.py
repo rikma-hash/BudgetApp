@@ -14,7 +14,7 @@ import json
 from pathlib import Path
 
 LATE_HOURS = 3
-CLAIMS = {"sub": "mailto:budgetapp@localhost"}  # contatto richiesto dal protocollo: niente dati personali
+CLAIMS = {"sub": "mailto:budgetapp@example.com"}  # contatto richiesto dal protocollo: niente dati personali. Apple rifiuta "@localhost" (403 BadJwtToken)
 
 
 def _b64(b: bytes) -> str:

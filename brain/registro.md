@@ -224,3 +224,6 @@
 - **7 Promemoria serale** (notifica push, `server/reminders.py`, dipendenza `pywebpush`) e **categorie suggerite nei viaggi** (03).
 - **5 Settembre/Ottobre al modello nuovo**: `scripts/convert_old_months.py`. Sulla copia: stesso numero di spese, ogni categoria e ogni totale uguale al centesimo. Nel Riassunto Ottobre il totale era scritto a mano (30 centesimi diverso): ora lo prende dal foglio. Una spesa di inizio ottobre sta in Settembre: resta lì. Dettagli in `privato.md` se servono. Il file vero **non ancora convertito**: serve l'OK dell'utente.
 - Provato su copia (8766, 390 px): suggerimenti viaggio (Ryanair → Trasporto Principale, Lidl → Cibo Spesa, Airbnb → Alloggio), Impostazioni con promemoria e Apple Pay, offline identico al server, riquadro file tornato indietro con ripristino.
+
+## 2026-12-10 · Promemoria: "La notifica non è partita (codice 403)"
+- Apple rispondeva `BadJwtToken`: non accetta il contatto VAPID `mailto:…@localhost`. Ora `mailto:budgetapp@example.com` (generico, niente dati personali). Provato con l'iPhone dell'utente: 201, notifica partita.

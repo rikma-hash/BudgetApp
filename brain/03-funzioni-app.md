@@ -60,7 +60,7 @@ Barra in basso: **Home · Storico · ＋ · Viaggi · Budget**
 
 ## Promemoria serale (v56, Impostazioni › 🔔, `server/reminders.py`)
 - Notifica web push "Spese di oggi" all'ora scelta, **solo se quel giorno non c'è nessuna spesa** (mese, viaggi o in attesa), una volta al giorno; se il Mac si accende dopo, la manda solo entro 3 ore. Il controllo gira nel `_worker` (ogni ~20 s).
-- Chiavi VAPID create da sole in `data/vapid.json` (600); iscrizioni in `data/push.json` (endpoint, chiavi, ora, lingua, ultimo invio). Iscrizioni scadute (404/410) tolte da sole. Contatto VAPID generico `mailto:budgetapp@localhost`.
+- Chiavi VAPID create da sole in `data/vapid.json` (600); iscrizioni in `data/push.json` (endpoint, chiavi, ora, lingua, ultimo invio). Iscrizioni scadute (404/410) tolte da sole. Contatto VAPID generico `mailto:budgetapp@example.com` (Apple rifiuta `@localhost` con 403 BadJwtToken: successo il 10/12).
 - API: `GET /api/push/key`, `POST /api/push/subscribe|unsubscribe|test`. `sw.js`: eventi `push` e `notificationclick` (apre `/#add`).
 - Sull'iPhone funziona solo **dall'icona sulla Home** (iOS 16.4+) e con il Mac acceso a quell'ora. Nel browser di anteprima di Claude non si può provare l'arrivo vero.
 
