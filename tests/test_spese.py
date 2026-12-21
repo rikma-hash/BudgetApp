@@ -205,3 +205,15 @@ def test_mese_con_viaggi_scritti_a_mano_non_raddoppia(client):
     assert client.post("/api/trips/expense", json=body).status_code == 200
     assert not [t for t in month(client)["transactions"] if t["trip"]]
     assert month(client)["summary"]["total"] == 12.5
+
+
+def test_ancora_da_pagare(client):
+    """Abbonamenti non registrati = da pagare; spariscono quando una spesa del mese contiene il loro nome."""
+    add(client)
+    items = [{"name": "Netflix", "amount": 9.99, "day": 28}, {"name": "Palestra", "amount": 15, "day": 6}]
+    assert client.put("/api/subscriptions", json={"sheet": "Dicembre", "items": items}).status_code == 200
+    due = {d["name"]: d for d in month(client)["due"]}
+    assert set(due) == {"Netflix", "Palestra"}
+    assert due["Netflix"]["amount"] == 9.99 and due["Netflix"]["category"] == "Abbonamenti"
+    add(client, description="Rata palestra dicembre", amount=16.5, category="Abbonamenti")
+    assert [d["name"] for d in month(client)["due"]] == ["Netflix"]

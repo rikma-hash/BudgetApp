@@ -81,37 +81,55 @@ function drawDonut(id, cfg) {
   const box = $(id), d = donuts[id];
   if (!box || !d) return;
   const slices = d.slices.filter((x) => x.value > 0);
-  const sel = slices.find((x) => x.name === donutSel[id]);
+  const keyOf = (x) => x.name + (x.pale ? "|da pagare" : "");
+  const sel = slices.find((x) => keyOf(x) === donutSel[id]);
   const rest = Math.max(0, d.rest || 0);
   const full = slices.reduce((a, x) => a + x.value, 0) + rest;
   let t = 0;
   const parts = slices.map((x, i) => {
     const from = t; t += (x.value / full) * 2 * Math.PI;
-    return `<path data-slice="${i}" d="${arcPath(from, t)}" class="${sel && sel !== x ? "dim" : ""}" style="fill:${x.off ? `url(#${id}-off)` : catColor(x.name)}"><title>${esc(x.name)}: ${eur(x.value)}</title></path>`;
+    return `<path data-slice="${i}" d="${arcPath(from, t)}" class="${sel && sel !== x ? "dim" : ""}" style="${x.pale && !x.off ? "fill-opacity:.32;" : ""}fill:${x.off ? `url(#${id}-off)` : catColor(x.name)}"><title>${esc(x.name)}: ${eur(x.value)}</title></path>`;
   });
   if (rest > 0 || !full) parts.push(`<path d="${arcPath(t, 2 * Math.PI)}" class="rest"></path>`);
   const c = sel ? sel.center : d.center;
   box.innerHTML = `<svg viewBox="0 0 260 260" role="img" aria-label="${esc(d.label)}"><defs>
-      <pattern id="${id}-off" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="7" height="7" class="off-bg"/><rect width="2.5" height="7" class="off-line"/></pattern></defs>${parts.join("")}</svg>
-    <div class="donut-mid" aria-live="polite"><span>${esc(c.top)}</span><b class="${c.num.length > 10 ? "long" : ""}">${c.num}</b>${c.of ? `<span>${c.of}</span>` : ""}${c.state ? `<em class="${c.tone || ""}">${c.state}</em>` : ""}</div>`;
+      <pattern id="${id}-off" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="7" height="7" class="off-bg"/><rect width="2.5" height="7" class="off-line"/></pattern></defs>${parts.join("")}</svg>`;
+  if (d.mini) return;
+  box.innerHTML += `<div class="donut-mid" aria-live="polite"><span>${esc(c.top)}</span><b class="${c.num.length > 10 ? "long" : ""}">${c.num}</b>${c.of ? `<span>${c.of}</span>` : ""}${c.state ? `<em class="${c.tone || ""}">${c.state}</em>` : ""}</div>`;
   box.onclick = (e) => {  // tocca una fetta: al centro quella categoria; ritocca (o tocca il centro) per tornare al totale
     const p = e.target.closest("[data-slice]");
-    const name = p ? slices[+p.dataset.slice].name : null;
+    const name = p ? keyOf(slices[+p.dataset.slice]) : null;
     donutSel[id] = name === donutSel[id] ? null : name;
     drawDonut(id);
   };
 }
-/** Grafico delle spese di un mese: s0 = tutte le categorie, s = solo quelle che conti. */
-function spendDonut(id, s0, s, past) {
+/** Pagamenti fissi del mese in corso non ancora fatti: abbonamenti e ripetuti (dal server, `due`) + l'affitto se è ancora a zero. */
+function dueItems(s0, list) {
+  const waiting = queuedIn(s0.sheet).map((t) => lc(t.description));  // già scritti sul telefono, in attesa del Mac
+  const out = (list || []).filter((d) => !waiting.some((w) => w.includes(lc(d.name))));
+  s0.categories.forEach((c) => {
+    if (lc(c.category).includes("affitto") && c.budget > 0 && !(c.total > 0) && !out.some((d) => lc(d.category) === lc(c.category)))
+      out.push({ name: c.category, category: c.category, amount: c.budget });
+  });
+  return out.sort((a, b) => b.amount - a.amount);
+}
+const dueOf = (list, cat) => r2(list.filter((d) => lc(d.category) === lc(cat)).reduce((a, d) => a + d.amount, 0));
+
+/** Grafico delle spese di un mese: s0 = tutte le categorie, s = solo quelle che conti, due = fissi ancora da pagare (fette chiare). */
+function spendDonut(id, s0, s, { past = false, due = [], mini = false } = {}) {
   const left = r2(s.budget - s.total);
+  const toPay = [...new Set(due.map((d) => d.category))].map((cat) => ({ name: cat, value: dueOf(due, cat), pale: true, off: isExcluded(cat),
+    center: { top: cat, num: eur(dueOf(due, cat)), of: "", state: "Ancora da pagare", tone: "off" } }));
+  const toPaySum = toPay.filter((x) => !x.off).reduce((a, x) => a + x.value, 0);
   drawDonut(id, {
     label: "Spese per categoria",
-    slices: s0.categories.filter((c) => c.total > 0).sort((a, b) => b.total - a.total).map((c) => {
+    mini,
+    slices: [...s0.categories.filter((c) => c.total > 0).sort((a, b) => b.total - a.total).map((c) => {
       const off = isExcluded(c.category), d = r2(c.budget - c.total);
       return { name: c.category, value: c.total, off, center: { top: c.category, num: eur(c.total), of: c.budget ? `su ${eurB(c.budget)}` : "nessun budget",
         state: off ? "non contata" : !c.budget ? "" : d < 0 ? `Oltre di ${eur(-d)}` : `Restano ${eur(d)}`, tone: off ? "off" : d < 0 ? "neg" : "" } };
-    }),
-    rest: left,
+    }), ...toPay],
+    rest: r2(left - toPaySum),
     center: { top: "Hai speso", num: eur(s.total), of: s.budget > 0 ? `su ${eurB(s.budget)}` : "",
       state: !(s.budget > 0) ? "" : left < 0 ? `Oltre di ${eur(-left)}` : past ? `Avanzati ${eur(left)}` : `Ti restano ${eur(left)}`, tone: left < 0 ? "neg" : "" },
   });
@@ -250,7 +268,7 @@ function rollCached(path, v) {
       const summary = m ? m.summary : { sheet: cal, editable: true, income: cats.income, total: 0,
         categories: cats.categories.map((c) => ({ category: c.category, budget: c.budget || 0, total: 0, left: c.budget || 0, weeks: [0, 0, 0, 0, 0] })),
         budget: r2(cats.categories.reduce((a, c) => a + (c.budget || 0), 0)) };
-      return { ...v, today: today(), week: weekOf(today()), summary, recent: m ? m.transactions.slice(0, 30) : [] };
+      return { ...v, today: today(), week: weekOf(today()), summary, recent: m ? m.transactions.slice(0, 30) : [], due: m?.due || [] };
     }
   } catch {}
   return v;
@@ -693,14 +711,14 @@ const knownCats = () => (data?.summary?.categories || []).map((c) => c.category)
 
 function go(name, opts = {}) {
   if (name === "savings") { name = "budget"; budgetMode = "sav"; }
-  view = ["home", "history", "trips", "budget", "import", "settings"].includes(name) ? name : "home";
+  view = ["home", "history", "trips", "budget", "import", "settings", "cat"].includes(name) ? name : "home";
   if (view !== "budget") document.body.classList.remove("has-plan-bar");
   document.querySelectorAll(".view").forEach((v) => (v.hidden = v.id !== "view-" + view));
-  document.querySelectorAll("#tabs [data-go]").forEach((b) => b.classList.toggle("on", b.dataset.go === ({ import: "history", settings: "home" }[view] || view)));
+  document.querySelectorAll("#tabs [data-go]").forEach((b) => b.classList.toggle("on", b.dataset.go === ({ import: "history", settings: "home", cat: opts.from || catView?.from || "home" }[view] || view)));
   if (location.hash !== "#" + view) history.replaceState(null, "", "#" + view);
   window.scrollTo(0, 0);
   if (view === "home") { renderHome(); refresh(); }
-  else { refresh(); ({ history: () => loadHistory(opts), trips: () => loadTrips(opts), budget: loadBudgetView, import: loadImport, settings: renderSettings }[view])(); }
+  else { refresh(); ({ history: () => loadHistory(opts), trips: () => loadTrips(opts), budget: loadBudgetView, import: loadImport, settings: renderSettings, cat: () => loadCat(opts) }[view])(); }
 }
 
 document.addEventListener("click", (e) => {
@@ -752,6 +770,7 @@ function exclChanged() {
   store.set("excluded", [...excluded]);
   if (view === "home") renderHome();
   if (view === "history" && monthData) renderMonth();
+  if (view === "cat") loadCat();
 }
 function toggleExcluded(cat) {
   const k = String(cat).toLowerCase();
@@ -790,26 +809,20 @@ function renderHome() {
   const s0 = withQueued(data.summary, queuedIn(data.summary.sheet));
   const s = { ...s0, ...adjusted(s0) };
   const daysLeft = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate() - now.getDate() + 1;
-  const weekTot = s.cats.reduce((a, c) => a + (c.weeks[wk - 1] || 0), 0);
-  const todayTot = (data.recent || []).filter((t) => t.date === today() && !isExcluded(t.category)).reduce((a, t) => a + t.amount, 0)
-    + queue().filter((t) => t.date === today() && !t.trip && !isExcluded(t.category)).reduce((a, t) => a + t.amount, 0);
+  const due = dueItems(s0, data.due);
   // grafico a torta: al centro speso, budget del mese (somma delle categorie) e quanto resta
   $("hero").innerHTML = `<div class="donut" id="home-donut"></div>`
     + (s0.budget > 0 ? `<div class="meta center-meta"><span>${daysLeft} giorni alla fine del mese</span></div>`
       : `<div class="meta center-meta"><span>Non hai ancora impostato il budget del mese.</span></div>
       <button class="primary cta" data-go="budget">Imposta il budget</button>`)
-    + offLine(s0) + unassignedLine(s, s0);
-  spendDonut("home-donut", s0, s);
-  $("home-week").innerHTML = `<div><span>Oggi</span><b>${eur(todayTot)}</b></div><div><span>Questa settimana</span><b>${eur(weekTot)}</b></div>`;
-
-  renderAlerts(s0.categories);
-  document.querySelectorAll("#home-cats-all").forEach((b) => { b.dataset.month = data.summary.sheet; });
-  // le 4 dove spendi di più, più quelle che non conti (così si possono rimettere); le altre si aprono qui sotto
+    + dueBox(s, due) + offLine(s0) + unassignedLine(s, s0);
+  spendDonut("home-donut", s0, s, { due });
+  // le 4 dove spendi di più, più quelle sforate, da pagare o che non conti; le altre si aprono qui sotto
   const all = s0.categories.filter((c) => c.total > 0 || c.budget > 0).sort((a, b) => b.total - a.total);
-  const few = all.filter((c, i) => i < HOME_CATS || isExcluded(c.category));
+  const few = all.filter((c, i) => i < HOME_CATS || isExcluded(c.category) || (c.budget > 0 && r2(c.total - c.budget) > 0) || dueOf(due, c.category) >= c.budget * 0.8 && dueOf(due, c.category) > 0);
   const more = all.length - few.length;
   $("home-cats").innerHTML = !all.length ? `<li class="empty" style="display:block">Ancora nessuna spesa.</li>`
-    : (homeCatsOpen ? all : few).map(catLine).join("")
+    : (homeCatsOpen ? all : few).map((c) => catLine(c, dueOf(due, c.category))).join("")
       + (more > 0 ? `<li class="more-row"><button type="button" class="text-btn" data-more-cats>${homeCatsOpen ? "Mostra meno ▴" : `Altre ${more} ${more === 1 ? "categoria" : "categorie"} ▾`}</button></li>` : "");
 
   const rows = [...queue().map((e) => ({ ...e, queued: true })), ...(data.recent || [])].slice(0, 5);
@@ -825,6 +838,20 @@ function renderHome() {
 
 const HOME_CATS = 4;
 let homeCatsOpen = false;
+
+/** "Ancora da pagare" (tocca per l'elenco) e "Davvero liberi" = quanto resta meno i pagamenti fissi in arrivo. */
+let dueOpen = false;
+function dueBox(s, due) {
+  const list = due.filter((d) => !isExcluded(d.category));
+  if (!list.length || !(s.budget > 0)) return "";
+  const tot = r2(list.reduce((a, d) => a + d.amount, 0)), free = r2(s.budget - s.total - tot);
+  const when = (d) => d.date ? fmtDay(d.date) : d.day > 1 ? `giorno ${d.day}` : "";
+  return `<div class="due-box"><button type="button" data-due aria-expanded="${dueOpen}"><span>Ancora da pagare ${dueOpen ? "▴" : "▾"}</span><b>${eur(tot)}</b></button>
+    <div><span>${free >= 0 ? "Davvero liberi" : "Ti mancano"}</span><b class="${sign(free)}">${eur(Math.abs(free))}</b></div></div>`
+    + (dueOpen ? `<ul class="due-list">${list.map((d) => `<li><span>${emoji(d.category)} ${esc(d.name)}${when(d) ? ` <small>${when(d)}</small>` : ""}</span><b>${eur(d.amount)}</b></li>`).join("")}
+      <li class="hint">Affitto, abbonamenti e pagamenti che si ripetono, non ancora registrati questo mese.</li></ul>` : "");
+}
+$("hero").addEventListener("click", (e) => { if (e.target.closest("[data-due]")) { dueOpen = !dueOpen; renderHome(); } });
 
 /** Sotto "Ti restano": i soldi del mese che non sono in nessuna categoria (come nel Piano), così i due numeri tornano. */
 function unassignedLine(s, s0) {
@@ -844,39 +871,8 @@ function unassignedLine(s, s0) {
   return "";
 }
 
-// avviso nella Home: categorie oltre l'80% del budget (o sforate). Affitto, abbonamenti e viaggi si pagano
-// in un colpo solo, quindi compaiono solo se sforano.
+// Affitto, abbonamenti e viaggi si pagano in un colpo solo: niente giallo quando si avvicinano al budget
 const LUMPY = ["affitto", "abbonament", "viagg"];
-// Un avviso scorso a sinistra (o chiuso con × sul Mac) non torna più per quel mese, finché non peggiora
-// (da "usato l'80%" a "sforato" ricompare). Memorizzati nel telefono.
-const alertKey = (c) => `${data?.summary?.sheet || ""}|${lc(c.category)}|${c.total > c.budget ? "over" : "warn"}`;
-let alertList = [];
-function renderAlerts(categories) {
-  const off = new Set(store.get("alerts-off", []));
-  const list = categories.filter((c) => c.budget > 0 && c.total / c.budget >= 0.8)
-    .filter((c) => c.total > c.budget || !LUMPY.some((k) => c.category.toLowerCase().includes(k)))
-    .filter((c) => !off.has(alertKey(c)))
-    .sort((a, b) => b.total / b.budget - a.total / a.budget).slice(0, 4);
-  alertList = list;
-  $("home-alerts").hidden = !list.length;
-  $("home-alerts").innerHTML = list.map((c, i) => {
-    const over = c.total > c.budget;
-    return `<li data-i="${i}"><div role="button" tabindex="0" class="alert-row ${over ? "over" : ""}" data-cat="${esc(c.category)}">
-      <span class="emoji">${over ? "🔴" : "⚠️"}</span>
-      <span><b>${esc(c.category)}</b><small>${over ? `sforato di ${eur(c.total - c.budget)}` : `usato il ${Math.round((c.total / c.budget) * 100)}% · restano ${eur(c.budget - c.total)}`}</small></span>
-      <button type="button" class="alert-x" data-dismiss="${i}" aria-label="Togli l'avviso">×</button><i>›</i></div></li>`;
-  }).join("");
-}
-function dismissAlert(c) {
-  store.set("alerts-off", [...store.get("alerts-off", []), alertKey(c)].slice(-60));
-  renderAlerts(data?.summary ? withQueued(data.summary, queuedIn(data.summary.sheet)).categories : []);
-}
-$("home-alerts").addEventListener("click", (e) => {
-  const x = e.target.closest("[data-dismiss]");
-  if (x) return dismissAlert(alertList[+x.dataset.dismiss]);
-  const b = e.target.closest("[data-cat]"); if (!b) return;
-  go("history", { category: b.dataset.cat });
-});
 
 // ---------- scorri verso sinistra per eliminare (Home, Storico, viaggio) ----------
 let homeRows = [], monthFlat = [];
@@ -953,14 +949,14 @@ function enableSwipe(container, getItem, onDelete = (it) => deleteTx(it.t, it.tr
   }, true);
 }
 
-/** Riga di Home e Storico: tocca la riga = conta / non contare; › = vedi le sue spese. */
-function catLine(c) {
-  const off = isExcluded(c.category), left = r2(c.budget - c.total);
-  const sub = off ? "non contata" : !c.budget ? "nessun budget" : left < 0 ? `oltre di ${eur(-left)} su ${eurB(c.budget)}`
-    : left === 0 ? `tutto usato di ${eurB(c.budget)}` : `restano ${eur(left)} di ${eurB(c.budget)}`;
-  return `<li class="cat-line ${off ? "off" : ""}" data-cat="${esc(c.category)}"><button type="button" class="cat-tap" data-toggle aria-pressed="${!off}">${catIcon(c.category)}
-    <span class="what"><b>${esc(c.category)}</b><small class="${!off && left < 0 && c.budget ? "neg" : ""}">${sub}</small></span><span class="amt">${eur(c.total)}</span></button>
-    <button type="button" class="cat-go" data-open aria-label="Vedi le spese di ${esc(c.category)}">›</button></li>`;
+/** Riga di Home e Storico: tocca il nome = apri la categoria; tocca il quadratino = conta / non contare. */
+function catLine(c, due = 0, past = false) {
+  const off = isExcluded(c.category), left = r2(c.budget - c.total), over = c.budget > 0 && left < 0;
+  const near = !past && !over && c.budget > 0 && c.total / c.budget >= 0.8 && !LUMPY.some((k) => lc(c.category).includes(k));
+  const sub = off ? "non contata" : over ? `oltre di ${eur(-left)} su ${eurB(c.budget)}` : due > 0 ? `${eur(due)} da pagare` : !c.budget ? "nessun budget"
+    : left === 0 ? `tutto usato di ${eurB(c.budget)}` : `${past ? "avanzati" : "restano"} ${eur(left)} di ${eurB(c.budget)}`;
+  return `<li class="cat-line ${off ? "off" : ""}" data-cat="${esc(c.category)}"><button type="button" class="cat-sq" data-toggle aria-pressed="${!off}" aria-label="${off ? "Conta" : "Non contare"} ${esc(c.category)}">${catIcon(c.category)}</button>
+    <button type="button" class="cat-tap" data-open><span class="what"><b>${esc(c.category)}</b><small class="${off ? "" : over ? "neg" : near ? "warn" : ""}">${sub}</small></span><span class="amt">${eur(c.total)}</span><i aria-hidden="true">›</i></button></li>`;
 }
 
 function catRow(c) {
@@ -985,7 +981,87 @@ $("home-cats").addEventListener("click", (e) => {
   if (e.target.closest("[data-more-cats]")) { homeCatsOpen = !homeCatsOpen; return renderHome(); }
   const li = e.target.closest("li[data-cat]"); if (!li) return;
   if (e.target.closest("[data-toggle]")) return toggleExcluded(li.dataset.cat);
-  if (e.target.closest("[data-open]")) go("history", { category: li.dataset.cat });
+  if (e.target.closest("[data-open]")) go("cat", { cat: li.dataset.cat, sheet: data.summary.sheet, from: "home" });
+});
+
+// ================= UNA CATEGORIA (spese, budget e mese per mese) =================
+
+let catView = null;   // { cat, sheet, from }
+let catFlat = [];
+async function loadCat(opts = {}) {
+  if (opts.cat) catView = { cat: opts.cat, sheet: opts.sheet, from: opts.from || "home" };
+  if (!catView) return go("home");
+  const v = catView;
+  $("cat-back").textContent = v.from === "history" ? "‹ Storico" : "‹ Home";
+  $("cat-icon").innerHTML = catIcon(v.cat);
+  $("cat-name").textContent = v.cat;
+  if (opts.cat) { $("cat-hero").innerHTML = `<p class="big-label">Caricamento…</p>`; $("cat-hist").innerHTML = $("cat-tx").innerHTML = $("cat-avg").textContent = ""; }
+  let months;
+  try {
+    const info = await api("/api/months");
+    const seen = await Promise.all(info.months.filter((m) => !m.future || m.sheet === v.sheet).map(async (m) => {
+      try { return { ...(await api("/api/month?sheet=" + encodeURIComponent(m.sheet))), current: m.sheet === info.current, future: m.future }; } catch { return null; }
+    }));
+    months = seen.filter(Boolean);
+  } catch (err) { $("cat-hero").innerHTML = `<p class="empty">${esc(failMsg(err))}</p>`; return; }
+  if (view !== "cat" || catView !== v) return;
+  const rows = months.map((m) => {
+    const s = withQueued(m.summary, queuedIn(m.summary.sheet));
+    const c = s.categories.find((x) => lc(x.category) === lc(v.cat));
+    return { m, s, sheet: s.sheet, total: c?.total || 0, budget: c?.budget || 0 };
+  });
+  const cur = rows.find((r) => r.sheet === v.sheet) || rows.at(-1);
+  if (!cur) return;
+  const left = r2(cur.budget - cur.total), off = isExcluded(v.cat), past = !cur.m.current && !cur.m.future;
+  const due = cur.m.current ? dueOf(dueItems(cur.s, cur.m.due), v.cat) : 0;
+  $("cat-hero").innerHTML = `<p class="big-label">Speso a ${esc(cur.sheet)}</p><div class="big-num">${eur(cur.total)}</div>
+    ${cur.budget > 0 ? `<div class="progress"><i class="${left < 0 ? "over" : ""}" style="width:${Math.min(100, (cur.total / cur.budget) * 100)}%;${left < 0 ? "" : `background:${catColor(v.cat)}`}"></i></div>
+      <div class="meta"><span>Budget ${eurB(cur.budget)}</span><span class="${left < 0 ? "neg" : ""}">${left < 0 ? `Oltre di ${eur(-left)}` : past ? `Avanzati ${eur(left)}` : `Restano ${eur(left)}`}</span></div>`
+      : `<div class="meta"><span>Nessun budget</span></div>`}
+    ${due > 0 ? `<p class="hero-note">${eur(due)} da pagare</p>` : ""}
+    <div class="cat-acts">${cur.s.editable ? `<button type="button" class="secondary" data-cat-edit>Cambia budget</button>` : ""}
+      <button type="button" class="secondary" data-cat-off>${off ? "Contala di nuovo" : "Non contarla"}</button></div>`;
+  const done = rows.filter((r) => !r.m.current && !r.m.future);
+  $("cat-avg").textContent = done.length ? `In media ${eur0(done.reduce((a, r) => a + r.total, 0) / done.length)} al mese · tocca un mese per vederne le spese` : "";
+  const top = Math.max(1, ...rows.map((r) => Math.max(r.total, r.budget)));
+  $("cat-hist").innerHTML = [...rows].reverse().map((r) => {
+    const over = r.budget > 0 && r2(r.total - r.budget) > 0;
+    return `<li><button type="button" data-sheet="${esc(r.sheet)}" aria-pressed="${r === cur}"><span class="line"><b>${esc(r.sheet)}</b>${r.m.current ? `<small>in corso</small>` : ""}<span class="${over ? "neg" : ""}">${eur(r.total)}<small>${r.budget ? ` / ${eurB(r.budget)}` : ""}</small></span></span>
+      <span class="bar"><i style="width:${(r.total / top) * 100}%;background:${catColor(v.cat)}"></i>${r.budget ? `<em style="left:${(r.budget / top) * 100}%"></em>` : ""}</span></button></li>`;
+  }).join("");
+  $("cat-tx-title").textContent = `Le sue spese di ${cur.sheet}`;
+  catFlat = [...queuedIn(cur.sheet), ...cur.m.transactions].filter((t) => lc(t.category) === lc(v.cat));
+  $("cat-tx").innerHTML = catFlat.length ? catFlat.map((t, i) => txRow(t, i)).join("") : `<li class="empty" style="display:block">Nessuna spesa in questo mese.</li>`;
+  loadCat.cur = cur;
+}
+$("cat-back").addEventListener("click", () => go(catView?.from === "history" ? "history" : "home", catView?.from === "history" ? { month: catView.sheet } : {}));
+$("cat-hist").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-sheet]"); if (!b) return;
+  catView = { ...catView, sheet: b.dataset.sheet };
+  loadCat();
+});
+$("cat-tx").addEventListener("click", (e) => {
+  const li = e.target.closest("li[data-i]"); if (!li) return;
+  const t = catFlat[+li.dataset.i];
+  if (t.trip && !t.queued) return go("trips", { trip: t.trip });
+  openDetail(t, loadCat.cur.m.categories, loadCat.cur.s.editable, () => { refresh(); loadCat(); });
+});
+$("cat-hero").addEventListener("click", async (e) => {
+  if (e.target.closest("[data-cat-off]")) return toggleExcluded(catView.cat);
+  if (!e.target.closest("[data-cat-edit]")) return;
+  const sheetName = catView.sheet;
+  try {
+    const r = await api("/api/categories?sheet=" + encodeURIComponent(sheetName));
+    if (!profile.plan && !profile.quiz) { try { profile = { ...(await api("/api/profile")), loaded: true }; } catch {} }
+    catManage = r.categories;
+    loadCatManage.income = r.income;
+    budgetTarget = { label: sheetName, sheet: sheetName };
+  } catch (err) { return toast(failMsg(err)); }
+  const c = catManage.find((x) => lc(x.category) === lc(catView.cat));
+  if (!c) return;
+  const name = await editCatFlow(c);
+  if (name === null) return go(catView.from);
+  if (name) { catView = { ...catView, cat: name }; loadCat(); }
 });
 
 // ================= FOGLIO AGGIUNGI / MODIFICA =================
@@ -1984,12 +2060,25 @@ function renderMonth() {
   const s0 = withQueued(monthData.summary, q);
   const txs = [...q, ...monthData.transactions];
   const s = { ...s0, ...adjusted(s0) };
-  $("month-summary").innerHTML = `<div class="donut" id="month-donut"></div>` + offLine(s0);
+  // mese in corso: spese subito in alto, grafico e categorie in una riga da aprire (ci sono già in Home); altri mesi: già aperti
+  const current = s.sheet === data?.summary?.sheet;
   const info = monthsInfo?.months?.find((m) => m.sheet === s.sheet);
-  spendDonut("month-donut", s0, s, !info?.future && s.sheet !== data?.summary?.sheet);
+  const due = current ? dueItems(s0, monthData.due) : [];
+  const open = !current || monthOpen;
+  $("month-sum").hidden = !current;
+  $("month-card").hidden = !open;
+  $("month-sum").setAttribute("aria-expanded", open);
+  $("month-sum").innerHTML = `<span class="donut mini" id="mini-donut"></span><span class="what"><b>Speso ${eur(s.total)}${s.budget > 0 ? ` su ${eurB(s.budget)}` : ""}</b>
+    <small>${open ? "Tocca per chiudere" : "Tocca per il grafico e le categorie"}</small></span><i aria-hidden="true">${open ? "▴" : "▾"}</i>`;
+  if (current) spendDonut("mini-donut", s0, s, { due, mini: true });
+  $("month-summary").innerHTML = `<div class="donut" id="month-donut"></div>` + offLine(s0);
+  const past = !info?.future && !current;
+  spendDonut("month-donut", s0, s, { past, due });
 
   const shown = s0.categories.filter((c) => c.total > 0 || c.budget > 0).sort((a, b) => b.total - a.total);
-  $("month-cats").innerHTML = shown.length ? shown.map(catLine).join("") : `<li class="empty" style="display:block">Nessuna spesa né budget.</li>`;
+  $("month-cats").innerHTML = shown.length ? shown.map((c) => catLine(c, dueOf(due, c.category), past)).join("") : `<li class="empty" style="display:block">Nessuna spesa né budget.</li>`;
+  $("cat-months").hidden = !catFilter;
+  $("cat-months").textContent = catFilter ? `Vedi ${catFilter} mese per mese →` : "";
 
   const withSpend = s.cats.filter((c) => c.total > 0).sort((a, b) => b.total - a.total);
   $("cat-pills").innerHTML = `<button data-cat="" class="${!catFilter ? "on" : ""}">Tutte</button>` +
@@ -2034,6 +2123,9 @@ function renderMonth() {
   };
 }
 
+let monthOpen = false;  // Storico, mese in corso: grafico e categorie aperti o chiusi
+$("month-sum").addEventListener("click", () => { monthOpen = !monthOpen; renderMonth(); });
+$("cat-months").addEventListener("click", () => go("cat", { cat: catFilter, sheet: monthData.summary.sheet, from: "history" }));
 $("month-cats").addEventListener("click", (e) => {
   const li = e.target.closest("li[data-cat]"); if (!li) return;
   if (e.target.closest("[data-toggle]")) return toggleExcluded(li.dataset.cat);
@@ -3408,19 +3500,25 @@ async function loadCatManage() {
 
 $("cat-manage").addEventListener("click", async (e) => {
   const b = e.target.closest("button[data-i]"); if (!b) return;
-  const c = catManage[+b.dataset.i];
+  await editCatFlow(catManage[+b.dataset.i]);
+});
+/** Finestra di una categoria (nome, budget, elimina) per il mese di budgetTarget. Restituisce il nome nuovo, null se eliminata, undefined se annulli. */
+async function editCatFlow(c) {
   const month = budgetTarget?.sheet || budgetTarget?.label || "";
   const others = catManage.map((x) => x.category).filter((x) => x !== c.category);
   const res = await editCategory(c, month, others);
-  if (!res) return;
-  if (res.action === "copy") return copyBudgetToMonths(c);
+  if (!res) return undefined;
+  if (res.action === "copy") { copyBudgetToMonths(c); return undefined; }
+  let name = c.category;
   try {
     if (res.action === "delete") {
       const r = await api("/api/categories/delete", { method: "POST", body: { name: c.category, move_to: res.moveTo || null } });
       toast(`Categoria eliminata${r.moved ? ` · ${r.moved} spese spostate in ${res.moveTo}` : ""}`);
+      name = null;
     } else {
       if (res.name && res.name !== c.category) {
         await api("/api/categories/rename", { method: "POST", body: { old: c.category, new: res.name } });
+        name = res.name;
       }
       if (res.budget !== c.budget) {
         await api("/api/budgets", { method: "PUT", body: { sheet: budgetTarget.sheet, date: budgetTarget.date,
@@ -3431,7 +3529,8 @@ $("cat-manage").addEventListener("click", async (e) => {
   } catch (err) { toast(failMsg(err)); }
   loadCatManage();
   refresh();
-});
+  return name;
+}
 
 /** Quanto puoi spendere nel mese (come nel Piano): entrate (con surplus/deficit se contato) − quanto metti da parte. */
 function spendableFor(month, income) {
@@ -3790,7 +3889,10 @@ enableSwipe($("home-recent"), (li) => {
   const t = homeRows[+li.dataset.i];
   return t && !(t.trip && t.sheet && !t.queued) ? { t, after: refresh } : null;
 });
-enableSwipe($("home-alerts"), (li) => alertList[+li.dataset.i] || null, (c) => dismissAlert(c), { instant: true });
+enableSwipe($("cat-tx"), (li) => {
+  const t = catFlat[+li.dataset.i];
+  return t && !t.trip ? { t, after: loadCat } : null;
+});
 enableSwipe($("month-list"), (li) => {
   const t = monthFlat[+li.dataset.i];
   return t && !t.trip ? { t, after: () => showMonth(monthData.summary.sheet, true) } : null;

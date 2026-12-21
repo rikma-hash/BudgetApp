@@ -246,3 +246,8 @@
 - Provato su copia (8766, 390 px chiaro/scuro e Mac): categoria tolta e rimessa, tutte tolte, budget superato, mesi vecchi/futuri, Piano, viaggio, inglese; larghezza 390; 14 prove ok.
 - **Apple Pay in sospeso**: nessuna spesa con nota "Apple Pay" nel file. Ipotesi: "Apri URL" non parte a iPhone bloccato. Idea: il comando scrive in un file su iCloud che il server legge. L'utente vuole ragionarci: non fare niente finché non lo riprende. Prima prova utile: "Mostra notifica" con Importo ed Esercente al posto di "Apri URL".
 - Da fare in un secondo momento: dividere `web/app.js` in più file.
+
+## 2026-12-21 · Home e Storico: una domanda per schermata (v65)
+- L'utente sentiva ancora confusione. Analisi: la stessa risposta in più posti e lo stesso tocco con effetti diversi. Fatto dopo un disegno approvato: "Ancora da pagare / Davvero liberi", pagina della categoria con confronto mese per mese, Storico con le spese in alto (mesi passati con grafico già aperto), avvisi doppi tolti. Dettagli in 03.
+- Provato su copia (8766, 390 px chiaro/scuro, Mac, inglese): budget cambiato e rimesso dalla pagina categoria; a Mac spento un affitto in coda passa da "da pagare" a "speso" e i liberi non cambiano; 15 prove ok (nuova: `test_ancora_da_pagare`).
+- **Prossimi passi proposti**: unire Budget › Piano e Categorie; spostare Storico › Anno dentro Risparmi (stesse cifre). Da disegnare prima.

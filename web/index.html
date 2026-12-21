@@ -12,7 +12,7 @@
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/static/icon-180.png">
 <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="/static/style.css?v=63">
+<link rel="stylesheet" href="/static/style.css?v=65">
 <script>
   try {
     const p = JSON.parse(localStorage.getItem("prefs") || "{}");
@@ -60,18 +60,28 @@
 <div class="cols"><div class="col">
     <div class="card donut-card">
       <div class="hero" id="hero"></div>
-      <div class="card-head"><h2>Categorie</h2><button class="text-btn" id="home-cats-all" data-go="history">Tutto →</button></div>
-      <p class="hint cat-tip">Tocca per non contarla · › per le spese</p>
+      <div class="card-head"><h2>Categorie</h2></div>
+      <p class="hint cat-tip">Tocca il nome per aprirla · il quadratino per non contarla</p>
       <ul class="cat-list" id="home-cats"></ul>
     </div>
-    <div class="week-box" id="home-week"></div>
-    <ul class="alerts" id="home-alerts" hidden></ul>
 
 </div><div class="col">
     <div class="card">
       <div class="card-head"><h2>Ultime spese</h2><button class="text-btn" data-go="history">Storico →</button></div>
       <ul class="tx-list" id="home-recent"></ul>
     </div>
+</div></div>
+  </section>
+
+  <!-- ================= UNA CATEGORIA ================= -->
+  <section class="view" id="view-cat" hidden>
+    <header class="page-head"><button type="button" class="text-btn" id="cat-back">‹ Home</button>
+      <h1 class="cat-h1"><span id="cat-icon"></span><span id="cat-name"></span></h1></header>
+<div class="cols"><div class="col">
+    <div class="card hero" id="cat-hero"></div>
+    <div class="card"><h2>Mese per mese</h2><p class="hint cat-tip" id="cat-avg"></p><ul class="cat-hist" id="cat-hist"></ul></div>
+</div><div class="col">
+    <div class="card"><h2 id="cat-tx-title">Le sue spese</h2><ul class="tx-list" id="cat-tx"></ul></div>
 </div></div>
   </section>
 
@@ -99,14 +109,16 @@
     <div id="hist-month">
       <div class="pills" id="month-pills"></div>
 <div class="cols"><div class="col">
-      <div class="card donut-card">
+      <button type="button" class="card month-sum" id="month-sum" aria-expanded="false" hidden></button>
+      <div class="card donut-card" id="month-card">
         <div class="hero" id="month-summary"></div>
         <div class="card-head"><h2>Categorie</h2></div>
-        <p class="hint cat-tip">Tocca per non contarla · › per le spese</p>
+        <p class="hint cat-tip">Tocca il nome per le sue spese · il quadratino per non contarla</p>
         <ul class="cat-list" id="month-cats"></ul>
       </div>
 </div><div class="col">
       <div class="pills small" id="cat-pills"></div>
+      <button type="button" class="text-btn cat-months" id="cat-months" hidden></button>
       <div id="month-list"></div>
 </div></div>
     </div>
@@ -673,7 +685,7 @@
 </dialog>
 
 <div id="toast" role="status"></div>
-<script src="/static/i18n.js?v=63"></script>
-<script src="/static/app.js?v=63"></script>
+<script src="/static/i18n.js?v=65"></script>
+<script src="/static/app.js?v=65"></script>
 </body>
 </html>

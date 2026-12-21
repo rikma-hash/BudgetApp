@@ -456,6 +456,7 @@ def state(day: dt.date | None = None):
             "week": X.week_of(day),
             "summary": summary,
             "recent": recent[:30],
+            "due": _due(wb, ws) if ws else [],
             "descriptions": suggester.descriptions(),
             "pending": len(_read_json(PENDING, [])),
             "excel_open": X.is_locked(XLSX),
@@ -716,7 +717,25 @@ def month(sheet: str):
         ws = wb[sheet]
         txs = sorted(X.transactions(ws), key=lambda t: (t["date"] or "", t["row"]), reverse=True)
         return {"summary": X.summary(ws), "transactions": txs,
-                "categories": [c for c, _ in X.budget_table(ws)], "planned": _planned(wb, ws)}
+                "categories": [c for c, _ in X.budget_table(ws)], "planned": _planned(wb, ws), "due": _due(wb, ws)}
+
+
+def _due(wb, ws) -> list[dict]:
+    """Pagamenti fissi del mese non ancora registrati: abbonamenti e volte future dei pagamenti ripetuti.
+    (L'affitto lo aggiunge l'app: è la sua categoria ancora a zero.) Un abbonamento risulta pagato se una spesa
+    del mese contiene il suo nome, anche con un importo diverso."""
+    planned = _planned(wb, ws)
+    out = [{"name": p["description"], "category": p["category"], "amount": p["amount"], "date": p["date"]} for p in planned]
+    if not X.is_new_layout(ws):
+        return out
+    names = [str(t["description"] or "").casefold() for t in X.transactions(ws)]
+    rules = {str(r["name"]).casefold() for r in _read_json(RECURRING, [])}
+    cat = X.canonical("Abbonamenti", [c for c, _ in X.budget_table(ws)]) or "Abbonamenti"
+    for s in X.subscriptions(ws):
+        key = s["name"].casefold()
+        if not s["done"] and key not in rules and not any(key in n for n in names):
+            out.append({"name": s["name"], "category": cat, "amount": s["amount"], "day": s["day"]})
+    return out
 
 
 def _planned(wb, ws) -> list[dict]:
