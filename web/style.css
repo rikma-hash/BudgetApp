@@ -324,10 +324,6 @@ body.sheet-open .tabs { display: none; }
 /* ===== v7: viaggi, categorie, esclusioni ===== */
 .stack { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); }
 .stack > * { min-width: 0; }
-.excl { display: flex; gap: 8px; flex-wrap: wrap; margin-top: -4px; }
-.excl button { background: var(--card); box-shadow: var(--shadow); border-radius: 99px; padding: 8px 14px; font-size: 14px; font-weight: 600; color: var(--muted); }
-.excl button.on { background: var(--ink); color: var(--bg); }
-.excl span { align-self: center; font-size: 13px; color: var(--muted); }
 .trip-card { background: var(--card); box-shadow: var(--shadow); border-radius: 18px; padding: 16px; margin-bottom: 10px; cursor: pointer;
   display: grid; grid-template-columns: 44px 1fr auto; gap: 4px 12px; align-items: center; }
 .trip-card .emoji { width: 44px; height: 44px; font-size: 22px; }
@@ -696,3 +692,44 @@ details.info[open] { display: grid; gap: 10px; }
 #more-opts > div, #more-opts > input { width: 100%; }
 #more-opts::details-content { min-width: 0; max-width: 100%; }
 .month-card .meta.small { font-size: 12.5px; opacity: .8; margin-top: 4px; }
+
+/* ===== colori delle categorie e grafico a torta (v61) ===== */
+:root { --c1:#257de0;--c2:#f47230;--c3:#00b894;--c4:#f2a600;--c5:#ee7fac;--c6:#008a17;--c7:#6a4ce2;--c8:#ec4647;--c9:#8a5a3c;--c10:#1b9fb8;--c11:#b04fc4;--c12:#7d8b1f;--c13:#b3372f;--c14:#a3215f;--c15:#2f4f9e; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --c1:#338ced;--c2:#e76624;--c3:#00a888;--c4:#d28e05;--c5:#e24d8b;--c6:#0aac23;--c7:#9887ef;--c8:#eb6263;--c9:#b07d5c;--c10:#2fb0c9;--c11:#c56fd6;--c12:#98a63a;--c13:#cf5148;--c14:#c74a86;--c15:#6485d6; } }
+:root[data-theme="dark"] { --c1:#338ced;--c2:#e76624;--c3:#00a888;--c4:#d28e05;--c5:#e24d8b;--c6:#0aac23;--c7:#9887ef;--c8:#eb6263;--c9:#b07d5c;--c10:#2fb0c9;--c11:#c56fd6;--c12:#98a63a;--c13:#cf5148;--c14:#c74a86;--c15:#6485d6; }
+.emoji.cat { background: var(--c); }
+.donut-card { display: grid; gap: 4px; grid-template-columns: minmax(0, 1fr); }
+.donut { position: relative; width: min(272px, 100%); aspect-ratio: 1; margin: 0 auto 4px; }
+.donut svg { display: block; width: 100%; height: 100%; }
+.donut path { stroke: var(--card); stroke-width: 2; transition: opacity .2s; }
+.donut path[data-slice] { cursor: pointer; }
+.donut path.dim { opacity: .28; }
+.donut path.rest { fill: var(--soft); }
+.donut .off-bg { fill: var(--line); } .donut .off-line { fill: var(--muted); }
+.donut-mid { position: absolute; inset: 15%; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;
+  border-radius: 50%; color: var(--muted); font-size: 14px; line-height: 1.3; font-variant-numeric: tabular-nums; }
+.donut-mid b { color: var(--ink); font-size: 32px; font-weight: 750; letter-spacing: -0.03em; line-height: 1.15; }
+.donut-mid b.long { font-size: 26px; }
+.donut-mid em { font-style: normal; font-weight: 650; font-size: 15px; color: var(--good); margin-top: 3px; }
+.donut-mid em.neg { color: var(--bad); } .donut-mid em.off { color: var(--muted); }
+.hero .center-meta { justify-content: center; text-align: center; }
+.hero .off-note { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0 8px; text-align: center; }
+.donut-card .hero-note { text-align: center; }
+.donut-card .card-head { margin-top: 10px; }
+.cat-tip { margin: -6px 0 4px; }
+.cat-list li.cat-line { display: flex; gap: 0; padding: 0; }
+.cat-line + .cat-line { border-top: 1px solid var(--line); }
+.cat-tap { flex: 1; min-width: 0; display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; gap: 0 12px; align-items: center; padding: 9px 0; text-align: left; color: var(--ink); }
+.cat-tap .emoji { grid-row: auto; transition: background .2s; }
+.cat-tap .what b { display: block; font-weight: 600; }
+.cat-tap .what small { display: block; font-size: 13px; color: var(--muted); }
+.cat-tap .what small.neg { color: var(--bad); }
+.cat-tap .amt { font-weight: 600; font-variant-numeric: tabular-nums; }
+.cat-go { flex: none; width: 40px; margin-right: -12px; font-size: 22px; color: var(--muted); }
+.cat-line.off .cat-tap { color: var(--muted); }
+.cat-line.off .emoji { background: var(--line); filter: grayscale(1); }
+.cat-line.off .amt { text-decoration: line-through; font-weight: 500; }
+#home-week { margin-top: 0; }
+#home-week div { background: var(--card); box-shadow: var(--shadow); }
+#hist-month .donut-card { margin: 14px 0; }
+#cat-pills { scroll-margin-top: calc(env(safe-area-inset-top) + 12px); }

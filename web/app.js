@@ -41,6 +41,82 @@ const EMOJI = [
 ];
 const emoji = (cat) => (EMOJI.find(([k]) => String(cat || "").toLowerCase().includes(k)) || [, "💶"])[1];
 
+// Un colore fisso per categoria (var --c1…--c15 in style.css), uguale in Home, Storico e Budget. Le categorie non in elenco
+// prendono il primo colore libero, ricordato su questo dispositivo ("cat-colors") così non cambia più.
+const CAT_COLOR = [["trasporto principale", 2], ["alloggio", 1], ["intratten", 4], ["attivit", 4], ["shopping", 9], ["imprevist", 3],
+  ["affitto", 1], ["viagg", 2], ["varie", 3], ["svago", 4], ["abbonament", 5], ["spesa", 6], ["lavatric", 7], ["mensa", 8],
+  ["abbigliamento", 9], ["trasport", 10], ["cura", 11], ["casa", 12], ["fast food", 13], ["ristora", 13], ["regal", 14], ["sport", 15]];
+const CAT_COLORS = 15;
+const fixedColor = (k) => CAT_COLOR.find(([q]) => k.includes(q))?.[1];
+function catColor(cat) {
+  const k = String(cat || "").toLowerCase();
+  let n = fixedColor(k);
+  if (!n) {
+    const saved = store.get("cat-colors", {});
+    n = saved[k];
+    if (!n) {
+      const used = new Set([...Object.values(saved), ...(data?.summary?.categories || []).map((c) => fixedColor(c.category.toLowerCase()))]);
+      const free = Array.from({ length: CAT_COLORS }, (_, i) => CAT_COLORS - i).filter((i) => !used.has(i));
+      n = free[0] || 1 + [...k].reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) % CAT_COLORS, 7);
+      if (k) store.set("cat-colors", { ...saved, [k]: n });
+    }
+  }
+  return `var(--c${n})`;
+}
+/** Quadratino con l'emoji nel colore della categoria. */
+const catIcon = (cat) => `<span class="emoji cat" style="--c:${catColor(cat)}">${emoji(cat)}</span>`;
+
+// ---------- grafico a torta ----------
+// donuts[id] = { slices: [{ name, value, off, center }], rest, restName, center, label }; center = { top, num, of, state, tone }
+const donuts = {};
+const donutSel = {};
+function arcPath(a, b) {
+  b = Math.min(b, a + 2 * Math.PI - 0.0001);
+  const pt = (r, t) => `${(130 + r * Math.sin(t)).toFixed(2)} ${(130 - r * Math.cos(t)).toFixed(2)}`;
+  const big = b - a > Math.PI ? 1 : 0;
+  return `M${pt(126, a)}A126 126 0 ${big} 1 ${pt(126, b)}L${pt(97, b)}A97 97 0 ${big} 0 ${pt(97, a)}Z`;
+}
+function drawDonut(id, cfg) {
+  if (cfg) donuts[id] = cfg;
+  const box = $(id), d = donuts[id];
+  if (!box || !d) return;
+  const slices = d.slices.filter((x) => x.value > 0);
+  const sel = slices.find((x) => x.name === donutSel[id]);
+  const rest = Math.max(0, d.rest || 0);
+  const full = slices.reduce((a, x) => a + x.value, 0) + rest;
+  let t = 0;
+  const parts = slices.map((x, i) => {
+    const from = t; t += (x.value / full) * 2 * Math.PI;
+    return `<path data-slice="${i}" d="${arcPath(from, t)}" class="${sel && sel !== x ? "dim" : ""}" style="fill:${x.off ? `url(#${id}-off)` : catColor(x.name)}"><title>${esc(x.name)}: ${eur(x.value)}</title></path>`;
+  });
+  if (rest > 0 || !full) parts.push(`<path d="${arcPath(t, 2 * Math.PI)}" class="rest"></path>`);
+  const c = sel ? sel.center : d.center;
+  box.innerHTML = `<svg viewBox="0 0 260 260" role="img" aria-label="${esc(d.label)}"><defs>
+      <pattern id="${id}-off" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="7" height="7" class="off-bg"/><rect width="2.5" height="7" class="off-line"/></pattern></defs>${parts.join("")}</svg>
+    <div class="donut-mid" aria-live="polite"><span>${esc(c.top)}</span><b class="${c.num.length > 10 ? "long" : ""}">${c.num}</b>${c.of ? `<span>${c.of}</span>` : ""}${c.state ? `<em class="${c.tone || ""}">${c.state}</em>` : ""}</div>`;
+  box.onclick = (e) => {  // tocca una fetta: al centro quella categoria; ritocca (o tocca il centro) per tornare al totale
+    const p = e.target.closest("[data-slice]");
+    const name = p ? slices[+p.dataset.slice].name : null;
+    donutSel[id] = name === donutSel[id] ? null : name;
+    drawDonut(id);
+  };
+}
+/** Grafico delle spese di un mese: s0 = tutte le categorie, s = solo quelle che conti. */
+function spendDonut(id, s0, s, past) {
+  const left = r2(s.budget - s.total);
+  drawDonut(id, {
+    label: "Spese per categoria",
+    slices: s0.categories.filter((c) => c.total > 0).sort((a, b) => b.total - a.total).map((c) => {
+      const off = isExcluded(c.category), d = r2(c.budget - c.total);
+      return { name: c.category, value: c.total, off, center: { top: c.category, num: eur(c.total), of: c.budget ? `su ${eurB(c.budget)}` : "nessun budget",
+        state: off ? "non contata" : !c.budget ? "" : d < 0 ? `Oltre di ${eur(-d)}` : `Restano ${eur(d)}`, tone: off ? "off" : d < 0 ? "neg" : "" } };
+    }),
+    rest: left,
+    center: { top: "Hai speso", num: eur(s.total), of: s.budget > 0 ? `su ${eurB(s.budget)}` : "",
+      state: !(s.budget > 0) ? "" : left < 0 ? `Oltre di ${eur(-left)}` : past ? `Avanzati ${eur(left)}` : `Ti restano ${eur(left)}`, tone: left < 0 ? "neg" : "" },
+  });
+}
+
 function toast(msg) {
   // modifica appena messa in coda a Mac spento: lo dico, così si sa che non è persa
   if (Date.now() - lastQueuedAt < 2000 && !/Mac/.test(msg)) msg += " · sul telefono, arriva al Mac appena si accende";
@@ -667,47 +743,38 @@ $("applepay-link").value = addLink();
 
 // ================= ESCLUSIONI =================
 
-const EXCL = [["affitto", "🏠 Senza affitto"], ["viaggi", "✈️ Senza viaggi"]];
-let excluded = new Set(store.get("excluded", []));  // nomi delle categorie tolte dai totali (minuscolo)
+// Le categorie che non vuoi contare: si toccano nell'elenco (Home e Storico) e diventano grigie, anche nel grafico.
+let excluded = new Set(store.get("excluded", []));  // nomi in minuscolo, su questo dispositivo
 const capFirst = (x) => x.charAt(0).toUpperCase() + x.slice(1);
+const isExcluded = (cat) => excluded.has(String(cat || "").toLowerCase());
 
-function exclHtml() {
-  const others = [...excluded].filter((k) => !EXCL.some(([q]) => q === k));
-  return EXCL.map(([k, label]) => `<button type="button" data-excl="${k}" class="${excluded.has(k) ? "on" : ""}">${label}</button>`).join("")
-    + `<button type="button" data-excl-pick class="${others.length ? "on" : ""}">⚙︎ ${others.length ? `Senza ${others.length === 1 ? esc(capFirst(others[0])) : others.length + " categorie"}` : "Filtra…"}</button>`;
-}
 function exclChanged() {
   store.set("excluded", [...excluded]);
   if (view === "home") renderHome();
   if (view === "history" && monthData) renderMonth();
 }
-document.addEventListener("click", (e) => {
-  if (e.target.closest("[data-excl-pick]")) return pickExcluded();
-  const b = e.target.closest("[data-excl]"); if (!b) return;
-  const k = b.dataset.excl;
+function toggleExcluded(cat) {
+  const k = String(cat).toLowerCase();
   excluded.has(k) ? excluded.delete(k) : excluded.add(k);
+  donutSel["home-donut"] = donutSel["month-donut"] = null;
+  exclChanged();
+}
+document.addEventListener("click", (e) => {
+  if (!e.target.closest("[data-count-all]")) return;
+  excluded.clear();
   exclChanged();
 });
-// "Filtra…": scegli tu quali categorie togliere dai totali (oltre ad affitto e viaggi)
-function pickExcluded() {
-  const cats = (view === "history" && monthData ? monthData.summary.categories : data?.summary?.categories || []).map((c) => c.category);
-  const all = [...new Map([...cats, ...excluded].map((c) => [lc(c), cats.find((x) => lc(x) === lc(c)) || capFirst(c)])).values()];
-  $("filt-list").innerHTML = all.map((c) => `<li><label class="check"><input type="checkbox" value="${esc(lc(c))}" ${excluded.has(lc(c)) ? "checked" : ""}> ${emoji(c)} ${esc(c)}</label></li>`).join("");
-  const dlg = $("filtdlg");
-  const apply = () => { excluded = new Set([...$("filt-list").querySelectorAll("input:checked")].map((i) => i.value)); exclChanged(); };
-  $("filt-list").onchange = apply;
-  $("filt-none").onclick = () => { $("filt-list").querySelectorAll("input").forEach((i) => (i.checked = false)); apply(); dlg.close(); };
-  dlg.showModal();
+/** Riga sotto il grafico: quali categorie non stai contando. */
+function offLine(s0) {
+  const names = s0.categories.filter((c) => isExcluded(c.category) && (c.total > 0 || c.budget > 0)).map((c) => esc(c.category));
+  return names.length ? `<p class="hero-note off-note"><span>Non conti: ${names.join(", ")}</span> <button type="button" class="text-btn" data-count-all>Contale tutte</button></p>` : "";
 }
-const isExcluded = (cat) => excluded.has(String(cat || "").toLowerCase());
 
 /** Totali di un riepilogo mese togliendo le categorie escluse. */
 function adjusted(s) {
   const cats = s.categories.filter((c) => !isExcluded(c.category));
   const out = cats.reduce((a, c) => ({ total: a.total + c.total, budget: a.budget + c.budget }), { total: 0, budget: 0 });
   out.cats = cats;
-  const names = [...excluded].map((k) => (EXCL.find(([q]) => q === k)?.[1].split(" ").slice(1).join(" ").toLowerCase().replace(/^senza /, "")) || k);
-  out.label = names.length ? " (senza " + names.join(", ") + ")" : "";
   return out;
 }
 
@@ -722,37 +789,27 @@ function renderHome() {
   if (!data?.summary) { $("hero").innerHTML = `<p class="big-label">Caricamento…</p>`; return; }
   const s0 = withQueued(data.summary, queuedIn(data.summary.sheet));
   const s = { ...s0, ...adjusted(s0) };
-  const left = s.budget - s.total;
   const daysLeft = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate() - now.getDate() + 1;
   const weekTot = s.cats.reduce((a, c) => a + (c.weeks[wk - 1] || 0), 0);
   const todayTot = (data.recent || []).filter((t) => t.date === today() && !isExcluded(t.category)).reduce((a, t) => a + t.amount, 0)
     + queue().filter((t) => t.date === today() && !t.trip && !isExcluded(t.category)).reduce((a, t) => a + t.amount, 0);
-  $("home-excl").innerHTML = exclHtml();
-
-  // in grande quanto hai speso; sotto quanto ti resta del budget totale del mese (somma delle categorie)
-  $("hero").innerHTML = (s.budget > 0 ? `
-      <p class="big-label">Hai speso questo mese${s.label}</p>
-      <div class="big-num ${left < 0 ? "neg" : ""}">${eur(s.total)}</div>
-      <div class="progress"><i class="${left < 0 ? "over" : ""}" style="width:${Math.min(100, (s.total / s.budget) * 100)}%"></i></div>
-      <div class="meta"><span class="${left < 0 ? "neg" : ""}">${left >= 0 ? `Ti restano ${eur(left)} di ${eurB(s.budget)}` : `Hai superato il budget di ${eur(-left)} (${eurB(s.budget)})`}</span><span>${daysLeft} giorni alla fine del mese</span></div>`
-    : `
-      <p class="big-label">Hai speso questo mese${s.label}</p>
-      <div class="big-num">${eur(s.total)}</div>
-      <div class="meta"><span>Non hai ancora impostato il budget del mese.</span></div>
+  // grafico a torta: al centro speso, budget del mese (somma delle categorie) e quanto resta
+  $("hero").innerHTML = `<div class="donut" id="home-donut"></div>`
+    + (s0.budget > 0 ? `<div class="meta center-meta"><span>${daysLeft} giorni alla fine del mese</span></div>`
+      : `<div class="meta center-meta"><span>Non hai ancora impostato il budget del mese.</span></div>
       <button class="primary cta" data-go="budget">Imposta il budget</button>`)
-    + unassignedLine(s, s0)
-    + `<div class="week-box"><div><span>Oggi</span><b>${eur(todayTot)}</b></div><div><span>Questa settimana</span><b>${eur(weekTot)}</b></div></div>`;
+    + offLine(s0) + unassignedLine(s, s0);
+  spendDonut("home-donut", s0, s);
+  $("home-week").innerHTML = `<div><span>Oggi</span><b>${eur(todayTot)}</b></div><div><span>Questa settimana</span><b>${eur(weekTot)}</b></div>`;
 
   renderAlerts(s0.categories);
-  // le categorie già nel riquadro degli avvisi non si ripetono; qui solo le 4 dove spendi di più (le altre: Tutto →)
   document.querySelectorAll("#home-cats-all").forEach((b) => { b.dataset.month = data.summary.sheet; });
-  const warned = new Set(alertList.map((c) => lc(c.category)));
-  const all = s.cats.filter((c) => c.total > 0 || c.budget > 0);
-  const cats = all.filter((c) => !warned.has(lc(c.category))).sort((a, b) => b.total - a.total);
-  const more = cats.length - HOME_CATS;
-  // "Altre N categorie" le apre qui sotto (non porta allo Storico); "Mostra meno" le richiude
+  // le 4 dove spendi di più, più quelle che non conti (così si possono rimettere); le altre si aprono qui sotto
+  const all = s0.categories.filter((c) => c.total > 0 || c.budget > 0).sort((a, b) => b.total - a.total);
+  const few = all.filter((c, i) => i < HOME_CATS || isExcluded(c.category));
+  const more = all.length - few.length;
   $("home-cats").innerHTML = !all.length ? `<li class="empty" style="display:block">Ancora nessuna spesa.</li>`
-    : cats.slice(0, homeCatsOpen ? cats.length : HOME_CATS).map(catRow).join("")
+    : (homeCatsOpen ? all : few).map(catLine).join("")
       + (more > 0 ? `<li class="more-row"><button type="button" class="text-btn" data-more-cats>${homeCatsOpen ? "Mostra meno ▴" : `Altre ${more} ${more === 1 ? "categoria" : "categorie"} ▾`}</button></li>` : "");
 
   const rows = [...queue().map((e) => ({ ...e, queued: true })), ...(data.recent || [])].slice(0, 5);
@@ -896,11 +953,21 @@ function enableSwipe(container, getItem, onDelete = (it) => deleteTx(it.t, it.tr
   }, true);
 }
 
+/** Riga di Home e Storico: tocca la riga = conta / non contare; › = vedi le sue spese. */
+function catLine(c) {
+  const off = isExcluded(c.category), left = r2(c.budget - c.total);
+  const sub = off ? "non contata" : !c.budget ? "nessun budget" : left < 0 ? `oltre di ${eur(-left)} su ${eurB(c.budget)}`
+    : left === 0 ? `tutto usato di ${eurB(c.budget)}` : `restano ${eur(left)} di ${eurB(c.budget)}`;
+  return `<li class="cat-line ${off ? "off" : ""}" data-cat="${esc(c.category)}"><button type="button" class="cat-tap" data-toggle aria-pressed="${!off}">${catIcon(c.category)}
+    <span class="what"><b>${esc(c.category)}</b><small class="${!off && left < 0 && c.budget ? "neg" : ""}">${sub}</small></span><span class="amt">${eur(c.total)}</span></button>
+    <button type="button" class="cat-go" data-open aria-label="Vedi le spese di ${esc(c.category)}">›</button></li>`;
+}
+
 function catRow(c) {
   const pct = c.budget > 0 ? Math.min(100, (c.total / c.budget) * 100) : (c.total > 0 ? 100 : 0);
   const over = c.budget > 0 && c.total > c.budget;
   const leftTxt = c.budget > 0 ? (over ? `sforato di ${eur(c.total - c.budget)}` : `restano ${eur(c.budget - c.total)}`) : "nessun budget";
-  return `<li data-cat="${esc(c.category)}"><span class="emoji">${emoji(c.category)}</span>
+  return `<li data-cat="${esc(c.category)}">${catIcon(c.category)}
     <div><div class="line"><span>${esc(c.category)}</span><span>${eur(c.total)}${c.budget ? " / " + eurB(c.budget) : ""}</span></div>
     <div class="bar"><i class="${over ? "over" : !c.budget ? "none" : ""}" style="width:${pct}%"></i></div>
     <div class="left ${over ? "neg" : ""}">${leftTxt}</div></div></li>`;
@@ -909,7 +976,7 @@ function catRow(c) {
 function txRow(t, i) {
   const link = t.trip && t.sheet;  // riga "✈️ Viaggio: …" in un mese
   const sub = link ? "Totale del viaggio · tocca per aprirlo" : `${esc(t.category || "—")} · ${fmtDay(t.date)}${t.queued ? " · in attesa" : ""}${t.note ? " · " + esc(t.note) : ""}`;
-  return `<li data-i="${i}" class="${t.queued ? "queued" : ""}"><span class="emoji">${link ? "✈️" : emoji(t.category)}</span>
+  return `<li data-i="${i}" class="${t.queued ? "queued" : ""}">${catIcon(link ? "Viaggi" : t.category)}
     <div class="what"><b>${esc(t.description)}</b><span>${sub}</span></div>
     <span class="amt">${eur(t.amount)}</span></li>`;
 }
@@ -917,7 +984,8 @@ function txRow(t, i) {
 $("home-cats").addEventListener("click", (e) => {
   if (e.target.closest("[data-more-cats]")) { homeCatsOpen = !homeCatsOpen; return renderHome(); }
   const li = e.target.closest("li[data-cat]"); if (!li) return;
-  go("history", { category: li.dataset.cat });
+  if (e.target.closest("[data-toggle]")) return toggleExcluded(li.dataset.cat);
+  if (e.target.closest("[data-open]")) go("history", { category: li.dataset.cat });
 });
 
 // ================= FOGLIO AGGIUNGI / MODIFICA =================
@@ -1053,6 +1121,7 @@ function openDetail(t, cats, editable, onDone, trip = null) {
   if (t.orig) t = { ...t.orig, queued: true, trip: trip ? undefined : t.orig.trip };  // rata di una spesa in coda: apro la spesa intera
   txCtx = { t, cats, editable, onDone, trip, skipSave: false };
   $("tx-emoji").textContent = emoji(t.category);
+  $("tx-emoji").classList.add("cat"); $("tx-emoji").style.setProperty("--c", catColor(t.category));
   $("tx-desc").textContent = t.description;
   $("tx-amount").textContent = eur(t.amount);
   const where = trip || t.trip;
@@ -1226,7 +1295,7 @@ function renderCats() {
 function catItem(cat, isNew, tag) {
   const on = selected && selected.category.toLowerCase() === cat.toLowerCase();
   return `<li><button type="button" class="pick ${isNew ? "new" : ""} ${on ? "on" : ""}" data-cat="${esc(cat)}" data-new="${isNew ? 1 : 0}">
-    <span class="emoji">${emoji(cat)}</span><span class="name">${esc(cat)}${tag ? `<small class="tag">${tag}</small>` : ""}</span>
+    ${catIcon(cat)}<span class="name">${esc(cat)}${tag ? `<small class="tag">${tag}</small>` : ""}</span>
     <span class="radio"></span></button></li>`;
 }
 
@@ -1784,6 +1853,8 @@ async function loadHistory(opts = {}) {
     if (!sheets.includes(cur)) cur = monthsInfo.current || sheets.at(-1);
     if (opts.category && monthsInfo.current) cur = monthsInfo.current;
     await showMonth(cur, !!opts.category);
+    // arrivi da "›" o da un avviso della Home: scendo subito alle spese di quella categoria
+    if (opts.category) requestAnimationFrame(() => $("cat-pills").scrollIntoView({ block: "start" }));
   } catch (err) { $("month-list").innerHTML = `<p class="empty">${esc(failMsg(err))}</p>`; }
 }
 
@@ -1913,14 +1984,12 @@ function renderMonth() {
   const s0 = withQueued(monthData.summary, q);
   const txs = [...q, ...monthData.transactions];
   const s = { ...s0, ...adjusted(s0) };
-  const left = s.budget - s.total;
-  $("month-excl").innerHTML = exclHtml();
-  $("month-summary").innerHTML = `<div><span>Speso${s.label ? " *" : ""}</span><b>${eur(s.total)}</b></div>
-    <div><span>Budget</span><b>${s.budget ? eurB(s.budget) : "—"}</b></div>
-    <div><span>${!s.budget ? "Rimasto" : left >= 0 ? "Avanzo" : "Sforato"}</span><b class="${s.budget ? sign(left) : ""}">${s.budget ? eur(Math.abs(left)) : "—"}</b></div>`;
+  $("month-summary").innerHTML = `<div class="donut" id="month-donut"></div>` + offLine(s0);
+  const info = monthsInfo?.months?.find((m) => m.sheet === s.sheet);
+  spendDonut("month-donut", s0, s, !info?.future && s.sheet !== data?.summary?.sheet);
 
-  const withBudget = s.cats.filter((c) => c.total > 0 || c.budget > 0).sort((a, b) => b.total - a.total);
-  $("month-cats").innerHTML = withBudget.length ? withBudget.map(catRow).join("") : `<li class="empty" style="display:block">Nessuna spesa né budget.</li>`;
+  const shown = s0.categories.filter((c) => c.total > 0 || c.budget > 0).sort((a, b) => b.total - a.total);
+  $("month-cats").innerHTML = shown.length ? shown.map(catLine).join("") : `<li class="empty" style="display:block">Nessuna spesa né budget.</li>`;
 
   const withSpend = s.cats.filter((c) => c.total > 0).sort((a, b) => b.total - a.total);
   $("cat-pills").innerHTML = `<button data-cat="" class="${!catFilter ? "on" : ""}">Tutte</button>` +
@@ -1928,7 +1997,7 @@ function renderMonth() {
       ${emoji(c.category)} ${esc(c.category)}<small>${eur0(c.total)}</small></button>`).join("");
 
   const canon = (c) => monthData.categories.find((x) => x.toLowerCase() === String(c || "").toLowerCase()) || c;
-  // i filtri (senza affitto, viaggi, categorie scelte) valgono anche per l'elenco e i totali delle settimane;
+  // le categorie che non conti non compaiono: vale anche per l'elenco e i totali delle settimane;
   // se tocchi apposta una categoria tolta, la vedi lo stesso
   const keep = (t) => catFilter ? (t.category || "").toLowerCase() === catFilter.toLowerCase() : !isExcluded(t.category);
   const list = txs.map((t) => ({ ...t, category: canon(t.category) })).filter(keep);
@@ -1943,11 +2012,11 @@ function renderMonth() {
     const tot = items.reduce((a, t) => a + t.amount, 0);
     return `<div class="group-head"><span>${w ? "Settimana " + w + weekRange(w) : "Senza data"}</span><span>${eur(tot)}</span></div>
       <div class="card group"><ul class="tx-list">${items.map((t) => { flat.push(t); return txRow(t, idx++); }).join("")}</ul></div>`;
-  }).join("") : `<p class="empty">Nessuna spesa${catFilter ? " in questa categoria" : s.label ? " fuori dai filtri" : ""}.</p>`;
+  }).join("") : `<p class="empty">Nessuna spesa${catFilter ? " in questa categoria" : s.cats.length < s0.categories.length ? " nelle categorie che conti" : ""}.</p>`;
   const planned = (monthData.planned || []).filter(keep);
   if (planned.length) {
     $("month-list").insertAdjacentHTML(weeks.length ? "afterbegin" : "beforeend", `<div class="group-head"><span>🔁 Previsti · non ancora nei totali</span><span>${eur(planned.reduce((a, t) => a + t.amount, 0))}</span></div>
-      <div class="card group"><ul class="tx-list">${planned.map((t, i) => `<li data-p="${i}" class="planned"><span class="emoji">${emoji(t.category)}</span>
+      <div class="card group"><ul class="tx-list">${planned.map((t, i) => `<li data-p="${i}" class="planned">${catIcon(t.category)}
         <div class="what"><b>${esc(t.description)}</b><span>${esc(t.category)} · ${fmtDay(t.date)} · ${esc(t.note)}</span></div>
         <span class="amt">${eur(t.amount)}</span></li>`).join("")}</ul></div>`);
   }
@@ -1967,9 +2036,11 @@ function renderMonth() {
 
 $("month-cats").addEventListener("click", (e) => {
   const li = e.target.closest("li[data-cat]"); if (!li) return;
+  if (e.target.closest("[data-toggle]")) return toggleExcluded(li.dataset.cat);
+  if (!e.target.closest("[data-open]")) return;
   catFilter = li.dataset.cat;
   renderMonth();
-  $("month-list").scrollIntoView({ behavior: "smooth" });
+  $("cat-pills").scrollIntoView({ behavior: "smooth", block: "start" });
 });
 
 $("cat-pills").addEventListener("click", (e) => {
@@ -2276,7 +2347,7 @@ async function showOldPlan() {
     const n = nowOf(c.category);
     const parts = [c.budget > 0 ? (over ? `sforato di ${eur(c.total - c.budget)}` : `avanzati ${eur(c.budget - c.total)}`) : "nessun budget",
       share ? `${share}% del budget` : "", n && cur ? `a ${cur.label} ${n.budget ? eurB(n.budget) : "—"}` : ""].filter(Boolean);
-    return `<li><span class="emoji">${emoji(c.category)}</span>
+    return `<li>${catIcon(c.category)}
       <div><div class="line"><span>${esc(c.category)}</span><span>${eur(c.total)}${c.budget ? " / " + eurB(c.budget) : ""}</span></div>
       <div class="bar"><i class="${over ? "over" : !c.budget ? "none" : ""}" style="width:${pct}%"></i></div>
       <div class="left ${over ? "neg" : ""}">${parts.join(" · ")}</div></div></li>`;
@@ -2486,7 +2557,7 @@ function renderProposal(keepSaveInput = false) {
     const hintTxt = r.kind === "nuova" ? "nuova · si crea quando si salva" : r.kind === "fissa" ? "spesa fissa"
       : r.avg ? `di solito ${eur0(r.avg)}` : "nessuno storico";
     const tuned = r.kind === "variabile" && quizFactor(r.category) !== 1 ? " · 🎯" : "";
-    return `<li><span class="emoji">${emoji(r.category)}</span>
+    return `<li>${catIcon(r.category)}
       <div class="what"><b>${esc(r.category).replace(/\//g, "/<wbr>")}</b><span data-prop="${i}" data-base="${esc(hintTxt + (r.months_over >= 2 ? " · spesso sforata" : "") + tuned)}"></span></div>
       <input data-i="${i}" inputmode="decimal" value="${numIn(yours[i])}" aria-label="Budget ${esc(r.category)}"></li>`;
   }).join("");
@@ -2537,14 +2608,10 @@ function updatePropTotal() {
   const parts = [`entrate ${eurB(base)}`, useCarry && carry ? `${carry < 0 ? "deficit −" : "surplus +"}${eurB(Math.abs(carry))}` : "",
     save ? `da parte −${eur0(save)}` : ""].filter(Boolean);
   $("settings-state").textContent = capFirst(parts.join(" · "));
-  const pct = spendable > 0 ? Math.min(100, (assigned / spendable) * 100) : 100;
-  const status = left < -0.005 ? `<span class="neg">sfori di ${eurB(-left)}</span>` : Math.abs(left) < 0.005 ? `<span class="pos">✓ tutto diviso</span>`
-    : `<span class="pos">non assegnati ${eurB(left)}</span>`;
   $("plan-ladder").innerHTML = `<p class="big-label">A ${esc(month)} hai a disposizione</p>
     <div class="big-num ${spendable < 0 ? "neg" : ""}">${eurB(spendable)}</div>
     <p class="sav-line">${capFirst(parts.join(" · "))} · <button type="button" class="text-btn" data-open-settings>Cambia</button></p>
-    <div class="progress"><i class="${left < -0.005 ? "over" : ""}" style="width:${pct}%"></i></div>
-    <div class="meta"><span>Budget del mese ${eurB(assigned)}</span>${status}</div>
+    <div class="donut" id="plan-donut"></div>
     <div class="ladder-foot ${left < -0.005 ? "neg" : ""}">${base <= 0 ? "Inizia scrivendo le entrate del mese: tocca Cambia."
       : Math.abs(left) < 0.005 ? `✓ Hai diviso tutto tra le categorie. Risparmi ${eur0(save)}.${carryNote}`
       : left > 0 ? `Se non li metti in nessuna categoria, a fine mese risparmi ${eurB(finalSave)}.${carryNote}`
@@ -2552,6 +2619,15 @@ function updatePropTotal() {
       : `⚠️ Le categorie superano di ${eurB(-left)} quello che hai a disposizione.
         <div class="over-actions"><button type="button" class="primary" id="over-fix">Aggiusta</button>
         <button type="button" class="secondary" id="over-ignore">Ignora</button></div>`}</div>`;
+  // come hai diviso i soldi: una fetta per categoria, grigio = non assegnati
+  drawDonut("plan-donut", {
+    label: "Budget per categoria",
+    slices: allRows().map((r, i) => ({ name: r.category, value: typed[i] || 0 })).filter((x) => x.value > 0).sort((a, b) => b.value - a.value)
+      .map((x) => ({ ...x, center: { top: x.name, num: eurB(x.value), of: `${Math.round((x.value / assigned) * 100)}% del budget` } })),
+    rest: left > 0.005 ? left : 0,
+    center: { top: "Budget del mese", num: eurB(assigned),
+      state: left < -0.005 ? `Oltre di ${eurB(-left)}` : Math.abs(left) < 0.005 ? "✓ Tutto diviso" : `Restano ${eurB(left)}`, tone: left < -0.005 ? "neg" : "" },
+  });
 }
 
 // Allarme sforamento: "Aggiusta" abbassa in proporzione le categorie variabili (le fisse e gli abbonamenti restano),
@@ -2689,7 +2765,7 @@ let insightsData = null;
 
 /** Scheda che si apre con la freccia ›: titolo e riga sotto sempre visibili, dettagli dentro. */
 const fold = (icon, title, sub, body, attrs = "") => `<details class="fold" ${attrs}>
-  <summary><span class="emoji">${icon}</span><span class="f-text"><b>${title}</b><small>${sub}</small></span><i>›</i></summary>
+  <summary>${icon.startsWith("<") ? icon : `<span class="emoji">${icon}</span>`}<span class="f-text"><b>${title}</b><small>${sub}</small></span><i>›</i></summary>
   <div class="f-body">${body}</div></details>`;
 
 /** Barrette orizzontali piccole (mese → importo). */
@@ -2780,7 +2856,7 @@ function renderPace(p) {
       ${!c.lumpy && p.reliable ? `<li><span>A fine mese, a questo ritmo</span><b class="${c.projected > c.budget ? "neg" : ""}">${eur0(c.projected)}</b></li>` : ""}
       <li><span>Puoi ancora spendere</span><b>${c.per_day > 0 ? `${eur(c.per_day)} al giorno` : "niente"}</b></li></ul>
       <p class="hint">${c.over ? "Per recuperare, togli la stessa cifra da un'altra categoria nel Piano." : "Rallenta un po' per restare nel budget."}</p>`;
-    return fold(emoji(c.category), esc(c.category), sub, body);
+    return fold(catIcon(c.category), esc(c.category), sub, body);
   }).join("") : `<p class="ok-line">✓ Tutto sotto controllo: nessuna categoria vicina al limite.</p>`;
   $("pace").innerHTML = head + alerts + detail
     + (!p.reliable ? `<p class="hint">Dal giorno 7 ti dico anche dove arrivi a fine mese al ritmo attuale.</p>` : "");
@@ -2813,7 +2889,7 @@ function renderBudgetTips(list, pace) {
     const btn = !pace ? "" : done
       ? `<p class="ok-line">✓ A ${esc(pace.sheet)} hai già messo ${eurB(now.budget)}</p>`
       : `<button type="button" class="secondary" data-btip="${idx}">Usa ${eurB(b.suggest)} a ${esc(pace.sheet)}${now ? ` (ora ${eurB(now.budget)})` : ""}</button>`;
-    return fold(emoji(b.category), esc(b.category), sub, `<p>${esc(text)}</p>${bars}${btn}`);
+    return fold(catIcon(b.category), esc(b.category), sub, `<p>${esc(text)}</p>${bars}${btn}`);
   }).join("");
 }
 
@@ -3268,14 +3344,14 @@ async function loadRep() {
   try { repData = (await api("/api/recurring")).items || []; }
   catch (err) { $("rep-list").innerHTML = `<li class="empty" style="display:block">${esc(failMsg(err))}</li>`; return; }
   $("rep-list").innerHTML = repData.map((x, i) => `<li><button type="button" class="pick" data-i="${i}">
-    <span class="emoji">${emoji(x.category)}</span><span class="name">${esc(x.name)}<small class="tag-sub">Si ripete · ${eur(x.amount)} · ${esc(repEveryText(x))}${x.end !== "never" ? " · " + esc(repEndText(x)) : ""} · ${esc(x.next ? "prossima " + fmtShortDay(x.next) : "finito")}</small></span></button></li>`).join("")
+    ${catIcon(x.category)}<span class="name">${esc(x.name)}<small class="tag-sub">Si ripete · ${eur(x.amount)} · ${esc(repEveryText(x))}${x.end !== "never" ? " · " + esc(repEndText(x)) : ""} · ${esc(x.next ? "prossima " + fmtShortDay(x.next) : "finito")}</small></span></button></li>`).join("")
     || "";
   // spese divise in rate (＋ › Dividi): non si ripetono da sole, le rate sono già scritte nei mesi, ma qui si vedono insieme
   let inst = [];
   try { inst = (await api("/api/installments")).items || []; } catch {}
   loadRep.inst = inst;
   $("rep-list").innerHTML += inst.map((g, i) => `<li><button type="button" class="pick" data-inst="${i}">
-    <span class="emoji">${emoji(g.category)}</span><span class="name">${esc(g.name)}<small class="tag-sub">A rate · ${eur(g.total)} in ${g.count} · pagate ${g.paid} di ${g.count}${g.next ? ` · prossima ${fmtShortDay(g.next.date)} (${eur(g.next.amount)})` : " · finita"}</small></span></button></li>`).join("");
+    ${catIcon(g.category)}<span class="name">${esc(g.name)}<small class="tag-sub">A rate · ${eur(g.total)} in ${g.count} · pagate ${g.paid} di ${g.count}${g.next ? ` · prossima ${fmtShortDay(g.next.date)} (${eur(g.next.amount)})` : " · finita"}</small></span></button></li>`).join("");
   if (!repData.length && !inst.length) $("rep-list").innerHTML = `<li class="empty" style="display:block">Nessuno.</li>`;
 }
 async function openRule(x) {
@@ -3311,7 +3387,7 @@ async function loadCatManage() {
     loadCatManage.income = r.income;
     if (!profile.plan && !profile.quiz) { try { profile = await api("/api/profile"); } catch {} }
     $("cat-manage").innerHTML = catManage.map((c, i) => `<li><button type="button" class="pick" data-i="${i}">
-      <span class="emoji">${emoji(c.category)}</span><span class="name">${esc(c.category)}</span>
+      ${catIcon(c.category)}<span class="name">${esc(c.category)}</span>
       <span class="budget">${c.budget ? eurB(c.budget) : "—"}</span></button></li>`).join("");
     $("cat-add").hidden = r.free_slots <= 0;
     const avail = spendableFor(budgetTarget?.sheet || budgetTarget?.label, r.income);

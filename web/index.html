@@ -12,7 +12,7 @@
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/static/icon-180.png">
 <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="/static/style.css?v=60">
+<link rel="stylesheet" href="/static/style.css?v=63">
 <script>
   try {
     const p = JSON.parse(localStorage.getItem("prefs") || "{}");
@@ -58,14 +58,14 @@
     </header>
 
 <div class="cols"><div class="col">
-    <div class="hero card" id="hero"></div>
-    <ul class="alerts" id="home-alerts" hidden></ul>
-    <div class="excl" id="home-excl"></div>
-
-    <div class="card">
+    <div class="card donut-card">
+      <div class="hero" id="hero"></div>
       <div class="card-head"><h2>Categorie</h2><button class="text-btn" id="home-cats-all" data-go="history">Tutto →</button></div>
+      <p class="hint cat-tip">Tocca per non contarla · › per le spese</p>
       <ul class="cat-list" id="home-cats"></ul>
     </div>
+    <div class="week-box" id="home-week"></div>
+    <ul class="alerts" id="home-alerts" hidden></ul>
 
 </div><div class="col">
     <div class="card">
@@ -99,10 +99,12 @@
     <div id="hist-month">
       <div class="pills" id="month-pills"></div>
 <div class="cols"><div class="col">
-      <div class="card summary-line" id="month-summary"></div>
-      <div class="excl" id="month-excl"></div>
-      <div class="group-head"><span>Speso e budget per categoria</span></div>
-      <div class="card"><ul class="cat-list" id="month-cats"></ul></div>
+      <div class="card donut-card">
+        <div class="hero" id="month-summary"></div>
+        <div class="card-head"><h2>Categorie</h2></div>
+        <p class="hint cat-tip">Tocca per non contarla · › per le spese</p>
+        <ul class="cat-list" id="month-cats"></ul>
+      </div>
 </div><div class="col">
       <div class="pills small" id="cat-pills"></div>
       <div id="month-list"></div>
@@ -608,18 +610,6 @@
   </form>
 </dialog>
 
-<dialog id="filtdlg" class="small-dialog">
-  <form method="dialog">
-    <h3>Togli dai totali</h3>
-    <p class="hint">Le categorie spuntate non contano in speso, budget, settimana e Storico. Vale su questo telefono.</p>
-    <ul class="month-checks" id="filt-list"></ul>
-    <div class="dlg-actions">
-      <button type="button" class="secondary" id="filt-none">Contale tutte</button>
-      <button value="ok" class="primary">Fatto</button>
-    </div>
-  </form>
-</dialog>
-
 <dialog id="movedlg" class="small-dialog">
   <form method="dialog">
     <h3>Sposta la spesa</h3>
@@ -683,7 +673,7 @@
 </dialog>
 
 <div id="toast" role="status"></div>
-<script src="/static/i18n.js?v=60"></script>
-<script src="/static/app.js?v=60"></script>
+<script src="/static/i18n.js?v=63"></script>
+<script src="/static/app.js?v=63"></script>
 </body>
 </html>

@@ -20,6 +20,7 @@ from typing import Any
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -414,6 +415,7 @@ def _worker():
 # ---------- API ----------
 
 app = FastAPI(title="Budget")
+app.add_middleware(GZipMiddleware, minimum_size=1000)  # pagina, script e dati compressi: circa un terzo del peso
 
 # Il server ascolta su tutte le interfacce, ma risponde solo al Mac stesso e ai dispositivi Tailscale
 ALLOWED_NETS = [ipaddress.ip_network(n) for n in ("127.0.0.0/8", "::1/128", "100.64.0.0/10", "fd7a:115c:a1e0::/48")]

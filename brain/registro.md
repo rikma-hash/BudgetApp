@@ -239,3 +239,10 @@
 ## 2026-12-10 · Anno uguale a Risparmi (v60, per l'app dell'utente + amici)
 - L'utente non capiva perché Anno (budget − speso, "Surplus") e Risparmi (entrate − speso) davano cifre diverse. Ora l'Anno usa solo entrate − speso: "Ti sono entrati · Hai speso · Ti sono rimasti", mesi finiti soltanto; il budget resta in piccolo sotto ogni mese.
 - Provato su copia (8766, 390 px): totale dell'Anno identico a Risparmi; nascondendo un mese con l'occhio i totali cambiano e la scritta non dice più "come in Risparmi".
+
+## 2026-12-21 · Grafico a torta, colori per categoria, categorie da toccare, compressione (v63)
+- Scelte dell'utente: grafico con al centro speso / budget / rimasto; categoria tolta **grigia nel grafico** (non nascosta); niente pulsanti separati, si tocca la riga; emoji dentro il quadratino colorato. Dettagli in 03.
+- Server: `GZipMiddleware` (pagina + script + stili da circa 355 a circa 104 KB).
+- Provato su copia (8766, 390 px chiaro/scuro e Mac): categoria tolta e rimessa, tutte tolte, budget superato, mesi vecchi/futuri, Piano, viaggio, inglese; larghezza 390; 14 prove ok.
+- **Apple Pay in sospeso**: nessuna spesa con nota "Apple Pay" nel file. Ipotesi: "Apri URL" non parte a iPhone bloccato. Idea: il comando scrive in un file su iCloud che il server legge. L'utente vuole ragionarci: non fare niente finché non lo riprende. Prima prova utile: "Mostra notifica" con Importo ed Esercente al posto di "Apri URL".
+- Da fare in un secondo momento: dividere `web/app.js` in più file.
