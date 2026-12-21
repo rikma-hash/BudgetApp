@@ -251,3 +251,6 @@
 - L'utente sentiva ancora confusione. Analisi: la stessa risposta in più posti e lo stesso tocco con effetti diversi. Fatto dopo un disegno approvato: "Ancora da pagare / Davvero liberi", pagina della categoria con confronto mese per mese, Storico con le spese in alto (mesi passati con grafico già aperto), avvisi doppi tolti. Dettagli in 03.
 - Provato su copia (8766, 390 px chiaro/scuro, Mac, inglese): budget cambiato e rimesso dalla pagina categoria; a Mac spento un affitto in coda passa da "da pagare" a "speso" e i liberi non cambiano; 15 prove ok (nuova: `test_ancora_da_pagare`).
 - **Prossimi passi proposti**: unire Budget › Piano e Categorie; spostare Storico › Anno dentro Risparmi (stesse cifre). Da disegnare prima.
+
+## 2026-12-21 · Storico: tendina per tutti i mesi (v66, per l'app dell'utente + amici)
+- All'utente piaceva la riga da aprire: ora grafico e categorie sono chiusi in tendina anche nei mesi passati e futuri. Provato su copia a 390 px.

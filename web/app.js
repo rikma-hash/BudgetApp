@@ -2060,17 +2060,17 @@ function renderMonth() {
   const s0 = withQueued(monthData.summary, q);
   const txs = [...q, ...monthData.transactions];
   const s = { ...s0, ...adjusted(s0) };
-  // mese in corso: spese subito in alto, grafico e categorie in una riga da aprire (ci sono già in Home); altri mesi: già aperti
+  // spese subito in alto; grafico e categorie in una tendina, uguale per tutti i mesi (se la apri resta aperta cambiando mese)
   const current = s.sheet === data?.summary?.sheet;
   const info = monthsInfo?.months?.find((m) => m.sheet === s.sheet);
   const due = current ? dueItems(s0, monthData.due) : [];
-  const open = !current || monthOpen;
-  $("month-sum").hidden = !current;
+  const open = monthOpen;
+  $("month-sum").hidden = false;
   $("month-card").hidden = !open;
   $("month-sum").setAttribute("aria-expanded", open);
   $("month-sum").innerHTML = `<span class="donut mini" id="mini-donut"></span><span class="what"><b>Speso ${eur(s.total)}${s.budget > 0 ? ` su ${eurB(s.budget)}` : ""}</b>
     <small>${open ? "Tocca per chiudere" : "Tocca per il grafico e le categorie"}</small></span><i aria-hidden="true">${open ? "▴" : "▾"}</i>`;
-  if (current) spendDonut("mini-donut", s0, s, { due, mini: true });
+  spendDonut("mini-donut", s0, s, { due, mini: true });
   $("month-summary").innerHTML = `<div class="donut" id="month-donut"></div>` + offLine(s0);
   const past = !info?.future && !current;
   spendDonut("month-donut", s0, s, { past, due });
@@ -2123,7 +2123,7 @@ function renderMonth() {
   };
 }
 
-let monthOpen = false;  // Storico, mese in corso: grafico e categorie aperti o chiusi
+let monthOpen = false;  // Storico: grafico e categorie aperti o chiusi
 $("month-sum").addEventListener("click", () => { monthOpen = !monthOpen; renderMonth(); });
 $("cat-months").addEventListener("click", () => go("cat", { cat: catFilter, sheet: monthData.summary.sheet, from: "history" }));
 $("month-cats").addEventListener("click", (e) => {
