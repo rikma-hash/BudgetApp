@@ -286,3 +286,6 @@
 ## 2026-12-23 · Versione online alla pari (v48 → v67)
 - Unito `main` in `prova-supabase` e portate in `indipendente/src/server.js` le funzioni nate sul Mac dalla v49 (elenco in 07). `costruisci.py` adattato alle Impostazioni nuove (scheda "App e Mac spento", promemoria tolto, testo Apple Pay).
 - Provato in locale (8768, senza account, dati finti, 390 px chiaro/scuro): Home, Storico, categoria, Piano, viaggi, ricerca, rate, spostamenti, nome del viaggio, link Apple Pay; con un database finto l'ordine di invio di rinomina e spostamento. Non provato con un account vero.
+
+## 2026-12-23 · Home: tolto "Oltre il budget, pagato tutto" (v68, per l'app dell'utente + amici + online)
+- Non piaceva all'utente: quando i soldi non bastano resta solo "Ancora da pagare", a tutta larghezza. "Davvero liberi" resta quando è positivo. Provato su copia a 390 px.

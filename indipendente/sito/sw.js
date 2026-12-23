@@ -2,8 +2,8 @@
 // Strategia "prima la copia": la pagina e i suoi file arrivano SUBITO dalla copia salvata (anche a Mac spento,
 // e senza attese che su iPhone, aprendo l'icona della Home, lasciano lo schermo vuoto); in sottofondo si scarica
 // la versione dal Mac e si aggiorna la copia. Quando esce una versione nuova di questo file l'app si ricarica da sola.
-const CACHE = "spese-indip-401aa2ef";
-const SHELL = ["/", "/i18n.js?v=67", "/app.js?v=67", "/style.css?v=67", "/extra.css?v=401aa2ef", "/config.js?v=401aa2ef", "/manifest.webmanifest", "/icon.svg", "/icon-180.png", "/icon-512.png", "/keywords.json", "/vendor/supabase.min.js", "/vendor/xlsx.full.min.js", "/store.js?v=401aa2ef", "/server.js?v=401aa2ef", "/excel.js?v=401aa2ef", "/importer.js?v=401aa2ef", "/login.js?v=401aa2ef"];
+const CACHE = "spese-indip-eb321382";
+const SHELL = ["/", "/i18n.js?v=68", "/app.js?v=68", "/style.css?v=68", "/extra.css?v=eb321382", "/config.js?v=eb321382", "/manifest.webmanifest", "/icon.svg", "/icon-180.png", "/icon-512.png", "/keywords.json", "/vendor/supabase.min.js", "/vendor/xlsx.full.min.js", "/store.js?v=eb321382", "/server.js?v=eb321382", "/excel.js?v=eb321382", "/importer.js?v=eb321382", "/login.js?v=eb321382"];
 
 // "scatola nera": ultimi eventi, letti dall'app e mandati al Mac quando torna raggiungibile (/api/diag)
 let diagQueue = Promise.resolve();

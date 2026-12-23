@@ -22,7 +22,7 @@ Istruzioni complete: `indipendente/LEGGIMI.md`. Progetto Supabase dell'utente: i
 
 - **Import da fogli e file della banca** (8/11, v48): `src/importer.js` come `importer.parse_any` sul Mac: Excel/.xls/ODS/Numbers con SheetJS (`workbookTables`, nome tabella di Numbers non disponibile → mese da scegliere), OFX, QIF, CSV fatti a mano (letti con `splitCsv`, non SheetJS che leggerebbe "12,50" come 1250); `parseTable`/`tablesResult` uguali a Python. Categoria proposta con `importCategory` + `SHEET_SYNONYMS` in server.js.
 
-- **Alla pari con la v67** (23/12, prima era ferma alla v48): in `server.js` aggiunti `due` in state/month (`dueIn`: abbonamenti solo dal mese in corso in poi, perché qui sono uguali per tutti i mesi), `GET /api/search`, `GET /api/installments`, `POST /api/expenses/move`, `POST /api/trips/rename`, suggerimenti nei viaggi (`tripSuggest`, `settings.learned_trips`), `carryBefore` = entrate − speso. Nessun cambio allo schema di Supabase.
+- **Alla pari con la v68** (23/12, prima era ferma alla v48): in `server.js` aggiunti `due` in state/month (`dueIn`: abbonamenti solo dal mese in corso in poi, perché qui sono uguali per tutti i mesi), `GET /api/search`, `GET /api/installments`, `POST /api/expenses/move`, `POST /api/trips/rename`, suggerimenti nei viaggi (`tripSuggest`, `settings.learned_trips`), `carryBefore` = entrate − speso. Nessun cambio allo schema di Supabase.
 - **Cosa non c'è qui**: promemoria serale (lo manda il Mac: `costruisci.py` toglie il riquadro), file Excel tornato indietro, consigli scritti da Claude.
 
 ## Import del vecchio Excel (`src/excel.js`)
