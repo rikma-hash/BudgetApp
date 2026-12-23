@@ -31,7 +31,10 @@ OUR_JS = ["store.js", "server.js", "excel.js", "importer.js", "login.js"]
 APP_TEXT = [
     ('toast("Apro il file in Excel")', 'toast("Ho scaricato il file Excel")', True),
     (" · sul telefono, arriva al Mac appena si accende", " · sul telefono, parte appena c'è connessione", True),
+    (" Se il Mac è acceso, controlla che Tailscale sia attivo sul telefono.", "", True),
     ("Il Mac non è raggiungibile", "Niente connessione", True),
+    ("serve il Mac acceso", "serve la connessione", True),
+    ("in attesa del Mac", "in attesa", True),
     ("modifica fatta a Mac spento", "modifica fatta senza connessione", True),
     ("modifiche fatte a Mac spento", "modifiche fatte senza connessione", True),
     ("appena il Mac risponde", "appena torna la connessione", False),
@@ -43,6 +46,9 @@ APP_TEXT = [
 HTML_TEXT = [
     ("Le spese di un viaggio finiscono nel suo foglio Excel; il totale entra da solo nella categoria Viaggi del mese.",
      "Le spese di un viaggio restano nel viaggio; il totale entra da solo nella categoria Viaggi del mese."),
+    ("🔔 Notifiche e Apple Pay", "💳 Apple Pay"),
+    ("Il link si apre in Safari: se il Mac è spento la spesa resta in attesa in Safari e parte la prossima volta che lo apri lì.",
+     "Il link si apre in Safari: la prima volta entra lì con lo stesso account, poi le spese arrivano anche nell'app."),
 ]
 
 
@@ -108,8 +114,13 @@ def main() -> None:
     index = re.sub(r'(<link rel="stylesheet" href="style\.css\?v=\d+">)', rf'\1\n<link rel="stylesheet" href="extra.css?v={stamp}">', index)
     need("<body>" in index, "<body>")
     index = index.replace("<body>", f'<body data-app="app.js?v={web_v}">\n' + (SRC / "login.html").read_text(), 1)
-    cards = re.search(r'\s*<div class="card">\s*<h2>Uso con il Mac spento</h2>.*?<div id="upd-box">.*?</div>\s*</div>\n', index, re.S)
-    need(bool(cards), "riquadri 'Uso con il Mac spento' e 'Aggiornamenti' nelle Impostazioni")
+    cards = re.search(r'\s*<div class="card set-group">\s*<h2>📱 App e Mac spento</h2>.*?<div id="upd-box">.*?</div>\s*</div>\s*</div>\n', index, re.S)
+    need(bool(cards), "scheda 'App e Mac spento' nelle Impostazioni")
+    # promemoria serale: lo manda il Mac, qui non c'è (il riquadro vuoto e nascosto è in settings.html)
+    remind = re.search(r'\s*<div class="set-block">\s*<h3>Promemoria serale</h3>.*?<div id="remind-box">.*?</div>\s*</div>', index, re.S)
+    need(bool(remind), "riquadro 'Promemoria serale' nelle Impostazioni")
+    index = index.replace(remind.group(0), "", 1)
+    cards = re.search(re.escape(cards.group(0)), index)
     index = index.replace(cards.group(0), "\n" + (SRC / "settings.html").read_text(), 1)
     index = index.replace("(iPhone e Mac si impostano a parte)", "(iPhone e computer si impostano a parte)")
     for old, new in HTML_TEXT:

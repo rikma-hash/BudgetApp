@@ -24,9 +24,13 @@ BUDGET_XLSX=test/Budget_prova.xlsx BUDGET_DATA=test/data BUDGET_BACKUPS=test/bac
 ```
 Poi aprire `http://127.0.0.1:8766` nel browser con viewport 390×844 e controllare che `document.documentElement.scrollWidth` sia 390.
 
+## Prove automatiche (v56)
+`~/.local/bin/uv run --group test pytest -q` — 14 prove su una copia temporanea di `modello/Budget_Tracker_vuoto.xlsx` (`tests/`): spese, rate, viaggi e nome, budget, file tornato indietro, suggerimenti nei viaggi, promemoria, mesi convertiti. Lanciarle dopo ogni modifica al server. Il gruppo `test` non viene installato dagli amici.
+
 ## Script
 | Script | Quando | Comando |
 |---|---|---|
+| `convert_old_months.py` | portare i mesi col modello vecchio (Settembre/Ottobre) al modello nuovo | `uv run python scripts/convert_old_months.py "$R"` = prova (stampa il confronto); con `--salva` scrive (copia di prima in `backups/originale/`). Server fermo, Excel chiuso. Mette in Q1 la scritta "Spese dei viaggi già scritte…" così l'app non aggiunge righe ✈️ in quei mesi |
 | `migrate_template.py` | file tornato alla versione originale | `uv run python scripts/migrate_template.py "$R"` (rifiuta se `_Modello` esiste già) |
 | `add_months.py` | creare i mesi in anticipo | `uv run python scripts/add_months.py "$R" 2027-07` |
 | `setup_trips.py` | (ri)creare `_ModelloViaggio` e importare viaggi da Viaggi.xlsx | `uv run python scripts/setup_trips.py "$R" ".../excel/Viaggi.xlsx"` |

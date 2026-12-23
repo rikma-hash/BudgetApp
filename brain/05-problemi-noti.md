@@ -7,6 +7,8 @@
 - **Ripristino**: `scripts/migrate_template.py` + `scripts/add_months.py <file> 2027-07` + `scripts/setup_trips.py <file> Viaggi.xlsx` (vedi 06), oppure copia da `backups/`. Le spese inserite dall'app dopo l'ultimo backup vanno recuperate dai backup.
 - **Consiglio all'utente**: chiudere Excel (Cmd+Q) dopo l'uso; mai tenerlo aperto per ore mentre usa l'app.
 
+- **Difesa dal 10/12 (v56)**: a ogni salvataggio l'app scrive un contatore nel file (proprietà `BudgetApp salvataggio`) e se lo segna in `data/salvataggi.json`, con una copia in `backups/ultimo-salvataggio-app.xlsx`. Se il file ha un contatore più basso (o, senza contatore, meno spese) è **tornato indietro**: l'app non ci scrive più (le spese vanno in attesa, errore 409) e mostra nella Home un riquadro con **Rimetti l'ultimo salvataggio dell'app** (`POST /api/file/restore`: il file di adesso va in backups come `…-tornato-indietro-<data>`) o **Tieni il file com'è** (`POST /api/file/keep`). Limite: senza contatore, un file vecchio con più spese non viene riconosciuto.
+
 ## iPhone / Safari
 | Problema | Causa | Soluzione adottata |
 |---|---|---|
@@ -42,3 +44,7 @@ In un `<form method="dialog">` Invio preme il **primo** pulsante: era "Annulla" 
 - **Soluzione** (web v35): `warmOffline()` in app.js, 3 s dopo l'avvio e al rientro nell'app (al massimo ogni 10 min), scarica in sottofondo ultimi 6 mesi, anno, risparmi, profilo, piano/categorie/abbonamenti del primo mese pianificabile e fino a 10 viaggi, con gli **stessi percorsi** delle pagine (se cambia un percorso in una pagina, aggiornarlo anche qui). `OFF_MAX` 40 → 60.
 - Provato su copia del file vero a 390 px: memoria vuota, solo Home aperta, poi Mac "spento" → Storico (Novembre, Ottobre, Anno) e Piano con i numeri e l'avviso "si possono solo guardare".
 - Consiglio all'utente: usare sempre l'icona della Home, non Safari.
+
+## 2026-12-01 · profile.json rovinato (abbonamenti spariti, 10% da solo)
+- Due salvataggi del profilo nello stesso momento (iPhone + Mac) scrivevano lo stesso file temporaneo `profile.tmp`: il file è finito con una `}` in più. Da lì `/api/profile` e `/api/subscriptions` davano errore 500: abbonamenti spariti in Categorie, Piano senza le scelte (10% da parte messo da solo, scritta rossa "sfori di 85 €").
+- Riparato tenendo la parte valida (copia del file rotto nello scratchpad della sessione). Ora `_write_json` usa un lucchetto e un file temporaneo diverso per ogni scrittura; `_read_json` legge la parte valida di un file rovinato invece di andare in errore.

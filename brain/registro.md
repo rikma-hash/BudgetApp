@@ -192,3 +192,97 @@
 - Mac: `importer.parse_any` + `parse_table`, dipendenza nuova `numbers-parser` (pyproject/uv.lock), `_import_category` + `SHEET_SYNONYMS` in main.py. Web: campo file senza `accept`, menu del mese, nota con nome file. Online: stessa logica in `indipendente/src/importer.js` con SheetJS (legge anche .xls); con SheetJS il nome della tabella di Numbers non arriva (solo il nome del foglio) → mese da scegliere.
 - Provato su copia (8766) e demo (8768) a 390 px col file dell'utente e con file di prova xlsx, CSV a matrice, ODS, OFX, QIF.
 
+
+- Pubblicato per gli amici (`stabile` = a67f732): pagamenti che si ripetono (v47) e import da fogli/altri formati (v48).
+
+## 2026-11-27 · Correzioni dalla lista dell'utente (v49, per l'app dell'utente + amici)
+- **Risparmi sbagliati**: "Hai risparmiato finora" contava anche i mesi **futuri** che hanno già spese (abbonamenti inseriti in automatico): 3.618,78 € su 7 mesi invece di −48,72 € su 2 (Settembre +57,90, Ottobre −106,62). `advisor.insights`: mesi conclusi = né in corso né futuri.
+- **Sforo di pochi centesimi** non segnato: le soglie erano 0,5 € (Piano, Categorie, finestra categoria) → 0,005.
+- **Sottrai/Ignora**: i conti erano giusti, ma la frase "Se li lasci così, risparmi X" con Sottrai mostrava un risparmio più basso, come se il deficit si aggiungesse. Testi nuovi: spiegazione dei due pulsanti e "In più recuperi Y del deficit". Riporto mostrato coi centesimi.
+- **Home ≠ Storico a Mac spento**: lo Storico usava una copia del mese più vecchia della Home. `syncMonthCopy()` la aggiorna ogni volta che la Home arriva fresca. Probabile causa anche della spesa di Abbigliamento "sparita" (nel file non c'è: forse ancora in coda sul telefono o mai arrivata).
+- **Filtri**: ⚙︎ Filtra… per togliere qualsiasi categoria; valgono anche per spese e totali delle settimane nello Storico e per l'elenco categorie della Home.
+- **Sposta…** nella scheda della spesa: dal mese a un viaggio, dal viaggio al mese o tra viaggi (`POST /api/expenses/move`).
+- Provato su copia (porta 8766, 390 px): risparmi −48,72; filtri Svago+Varie 628,92 € uguale in Home e Storico (somma delle settimane); Sposta andata e ritorno con totale del mese invariato; Home/Storico uguali a Mac spento; sforo di 0,15 € segnato.
+- **Pubblicata per gli amici** (ramo `stabile` = fb9e7ae): si aggiornano da soli entro 6 ore.
+
+## 2026-12-01 · Cambio mese a Mac spento, mesi passati nel Piano, Risparmi senza piano (v50)
+- **A Mac spento il 1° dicembre** l'app restava su Novembre (Home, Storico, Piano): le copie salvate erano del mese scorso. `rollCached()` le porta sul mese del calendario; `warmOffline` salva in anticipo anche il mese dopo.
+- **Piano**: tornano i mesi passati (Novembre), più chiari e modificabili. Prima si vedevano solo dal mese in corso in poi.
+- **Risparmi › mese in corso**: con il mese senza budget diceva "0 € al giorno · tutto sotto controllo". Ora spiega che il piano non c'è ancora, con il pulsante "Fai il piano".
+- Provato su copia (8766, 390 px): copie di Novembre + Mac spento → Dicembre ovunque; Novembre nel Piano; pulsante del piano.
+- Prossimo passo chiesto dall'utente: proposta per semplificare **Piano** e **Risparmi** (da mostrare prima di farla).
+
+## 2026-12-01 · Piano e Risparmi semplificati, ricerca nello Storico (v51)
+- Richiesta: "l'app è molto confusionaria". Proposta disegnata e approvata dall'utente per **Piano** e **Risparmi**.
+- **Piano**: riepilogo unico in alto (puoi spendere, barra, avanzano/sfori), categorie con "consigliato X" tappabile al posto della colonna Proposto, impostazioni del mese (entrate, deficit, da parte, quiz, conto) chiuse in una scheda. Barra fissa solo quando il riepilogo non si vede.
+- **Risparmi**: Finora (con i mesi) · Questo mese · Cosa puoi migliorare (max 3 consigli + "Mostra altri").
+- **Ricerca nello Storico**: `GET /api/search` (mesi + viaggi, senza accenti, anche per importo); a Mac spento cerca nelle copie salvate.
+- Provato su copia (8766, 390 px): righe del Piano leggibili, "consigliato" applica la cifra, Cambia apre le impostazioni; Risparmi +32,32 € Settembre–Novembre con 3 consigli in vista; ricerca "penny" 14 spese 448,61 €, "crêpes", "12,39", "cibo" (viaggio), a Mac spento dai dati salvati.
+- Non ancora pubblicato per gli amici (l'utente: "ci pensiamo dopo").
+
+## 2026-12-01 · Budget: abbonamenti, surplus sul totale, testi (v52)
+- **Abbonamenti spariti / 10% da solo / scritta rossa**: `data/profile.json` rovinato da due salvataggi insieme (vedi 05-problemi-noti). Riparato; scritture dei file json ora sicure.
+- **Surplus/deficit sul totale** dei mesi finiti (entrate − speso): Dicembre +32,32 € invece di −17,68 €; si aggiorna da solo, fisso solo se scritto a mano o nei mesi passati.
+- Categorie: la scritta spiega da dove viene "puoi spendere"; testi di Categorie, Abbonamenti e Pagamenti più corti.
+- Provato su copia: Piano di Dicembre 882,32 € (850 + 32,32), riporto riscritto nel file, abbonamenti 4, Categorie "restano 52,32 €".
+
+## 2026-12-01 · Spese a rate visibili in Categorie (v53)
+- L'utente non vedeva l'abbonamento palestra (6 rate da 16,50 €) tra i "Pagamenti che si ripetono": è una spesa divisa in rate, non una regola. Ora la scheda si chiama "Pagamenti che si ripetono e a rate" e mostra le spese a rate (`/api/installments`) con rate pagate e prossima; tocco = Storico con tutte le rate.
+- Provato su copia (390 px): "A rate · 99,00 € in 6 · pagate 1 di 6 · prossima 6 dic (16,50 €)"; tocco → 6 spese, 99,00 €.
+
+## 2026-12-10 · Nome dei viaggi, spese a Mac spento, Settembre/Ottobre nel Piano (v54, per l'app dell'utente + amici)
+- **Cambia nome del viaggio** (✏️ sotto il titolo): foglio, riepilogo `Viaggi`, righe ✈️ dei mesi e formule aggiornati (`trips.rename`, `POST /api/trips/rename`).
+- **Spese salvate visibili a Mac spento**: dopo ogni spesa arrivata al Mac (anche dalla coda) il telefono riscarica le copie dei mesi e del viaggio toccati, Anno, Risparmi (`afterWrite`/`refreshCopies`). Prima una spesa di un viaggio o di un altro mese spariva spegnendo il Mac.
+- **Eliminare a Mac spento aggiorna i numeri**: oltre a Home e Storico ora anche Anno e, per le spese dei viaggi, la riga ✈️ del mese e la categoria Viaggi.
+- **Settembre e Ottobre nel Piano**, solo da guardare: entrate, budget per categoria, speso, avanzi/sforamenti, % del budget e confronto col mese in corso.
+- Provato su copia (8766, 390 px): spesa di viaggio e di Novembre salvate col Mac acceso → visibili a Mac spento; spese in coda inviate e poi Mac spento → ancora visibili; due eliminazioni a Mac spento → Home 317,60 → 306,39, Viaggi 68,45 → 65,24, Anno e riga ✈️ giusti, e uguali al file dopo l'invio; viaggio rinominato con totale del mese invariato; Settembre 1030 € / speso 972,10 / avanzati 57,90; nessun salvataggio sui mesi vecchi.
+
+## 2026-12-10 · Consigli 1, 2, 3, 4, 7 (v56, per l'app dell'utente + amici) e conversione Settembre/Ottobre (5, in attesa di OK)
+- Pubblicata la v54 anche per gli amici (`stabile`). Consigli scelti: 1, 2, 3, 4, 5, 7; il 6 (una sola versione dell'app) l'utente ci pensa.
+- **1 Apple Pay**: link `#add?amount=…&desc=…` + istruzioni per l'automazione Wallet in Comandi (03).
+- **2 File tornato indietro**: contatore dei salvataggi nel file, blocco delle scritture e riquadro Rimetti/Tieni (05).
+- **3 Prove automatiche**: `tests/`, 14 prove con pytest (06).
+- **4 Totali a Mac spento ricalcolati dagli elenchi** (`derive`, 03): tolti `adjSummary`/`adjYear`/`adjTripLink`.
+- **7 Promemoria serale** (notifica push, `server/reminders.py`, dipendenza `pywebpush`) e **categorie suggerite nei viaggi** (03).
+- **5 Settembre/Ottobre al modello nuovo**: `scripts/convert_old_months.py`. Sulla copia: stesso numero di spese, ogni categoria e ogni totale uguale al centesimo. Nel Riassunto Ottobre il totale era scritto a mano (30 centesimi diverso): ora lo prende dal foglio. Una spesa di inizio ottobre sta in Settembre: resta lì. Dettagli in `privato.md` se servono. Il file vero **non ancora convertito**: serve l'OK dell'utente.
+- Provato su copia (8766, 390 px): suggerimenti viaggio (Ryanair → Trasporto Principale, Lidl → Cibo Spesa, Airbnb → Alloggio), Impostazioni con promemoria e Apple Pay, offline identico al server, riquadro file tornato indietro con ripristino.
+
+## 2026-12-10 · Promemoria: "La notifica non è partita (codice 403)"
+- Apple rispondeva `BadJwtToken`: non accetta il contatto VAPID `mailto:…@localhost`. Ora `mailto:budgetapp@example.com` (generico, niente dati personali). Provato con l'iPhone dell'utente: 201, notifica partita.
+
+## 2026-12-10 · Schermate più chiare (v57, per l'app dell'utente + amici)
+- Analisi dell'interfaccia a 390 px fatta con l'utente; scelti tutti i punti tranne il 5 (filtri in Home restano) e **niente "puoi spendere al giorno" in Home**.
+- Un solo budget (somma delle categorie) + "hai a disposizione" nel Piano e "+ X non assegnati" in Home; Home senza categorie ripetute (max 4 + Altre); mesi in ordine di calendario nello Storico e nel Budget, centrati, Storico che riparte dal mese in corso; ＋ con la data in alto e "Altre opzioni" chiuse; Spese fisse in una scheda; Piano con meno testo; Impostazioni in 3 schede.
+- Provato su copia (8766, 390 px): Home (budget + "non assegnati") uguale al Piano (a disposizione / budget del mese / non assegnati); "Altre 4 categorie" → Storico su Dicembre; pillole Settembre…Luglio con Dicembre al centro; Altre opzioni senza scivolare di lato (scrollWidth 390); traduzioni inglesi controllate.
+
+## 2026-12-10 · Home: "Altre categorie" si aprono sotto (v58)
+- L'utente non voleva che "Altre 4 categorie" portasse allo Storico: ora le mostra sotto nella Home, con "Mostra meno" per richiuderle. Provato su copia a 390 px.
+
+## 2026-12-10 · Anno uguale a Risparmi (v60, per l'app dell'utente + amici)
+- L'utente non capiva perché Anno (budget − speso, "Surplus") e Risparmi (entrate − speso) davano cifre diverse. Ora l'Anno usa solo entrate − speso: "Ti sono entrati · Hai speso · Ti sono rimasti", mesi finiti soltanto; il budget resta in piccolo sotto ogni mese.
+- Provato su copia (8766, 390 px): totale dell'Anno identico a Risparmi; nascondendo un mese con l'occhio i totali cambiano e la scritta non dice più "come in Risparmi".
+
+## 2026-12-21 · Grafico a torta, colori per categoria, categorie da toccare, compressione (v63)
+- Scelte dell'utente: grafico con al centro speso / budget / rimasto; categoria tolta **grigia nel grafico** (non nascosta); niente pulsanti separati, si tocca la riga; emoji dentro il quadratino colorato. Dettagli in 03.
+- Server: `GZipMiddleware` (pagina + script + stili da circa 355 a circa 104 KB).
+- Provato su copia (8766, 390 px chiaro/scuro e Mac): categoria tolta e rimessa, tutte tolte, budget superato, mesi vecchi/futuri, Piano, viaggio, inglese; larghezza 390; 14 prove ok.
+- **Apple Pay in sospeso**: nessuna spesa con nota "Apple Pay" nel file. Ipotesi: "Apri URL" non parte a iPhone bloccato. Idea: il comando scrive in un file su iCloud che il server legge. L'utente vuole ragionarci: non fare niente finché non lo riprende. Prima prova utile: "Mostra notifica" con Importo ed Esercente al posto di "Apri URL".
+- Da fare in un secondo momento: dividere `web/app.js` in più file.
+
+## 2026-12-21 · Home e Storico: una domanda per schermata (v65)
+- L'utente sentiva ancora confusione. Analisi: la stessa risposta in più posti e lo stesso tocco con effetti diversi. Fatto dopo un disegno approvato: "Ancora da pagare / Davvero liberi", pagina della categoria con confronto mese per mese, Storico con le spese in alto (mesi passati con grafico già aperto), avvisi doppi tolti. Dettagli in 03.
+- Provato su copia (8766, 390 px chiaro/scuro, Mac, inglese): budget cambiato e rimesso dalla pagina categoria; a Mac spento un affitto in coda passa da "da pagare" a "speso" e i liberi non cambiano; 15 prove ok (nuova: `test_ancora_da_pagare`).
+- **Prossimi passi proposti**: unire Budget › Piano e Categorie; spostare Storico › Anno dentro Risparmi (stesse cifre). Da disegnare prima.
+
+## 2026-12-21 · Storico: tendina per tutti i mesi (v66, per l'app dell'utente + amici)
+- All'utente piaceva la riga da aprire: ora grafico e categorie sono chiusi in tendina anche nei mesi passati e futuri. Provato su copia a 390 px.
+
+## 2026-12-23 · Home: tornano Oggi e Questa settimana, scritta più chiara (v67, per l'app dell'utente + amici)
+- L'utente cercava "quanto ho speso oggi e questa settimana" (tolti in v65): rimessi sotto il grafico. "Ti mancano" → "Oltre il budget, pagato tutto". "Ancora da pagare" gli piace: resta.
+- L'abbonamento non più attivo che vedeva in "Ancora da pagare" veniva dall'elenco Abbonamenti: era già stato tolto da tutti i mesi e da `_Modello` il 23/12, file vero non toccato da Claude.
+- Versione online: nessuna modifica, è ferma alla v48 (ha già i due riquadri e non ha "Ancora da pagare").
+- Provato su copia (8766, 390 px chiaro/scuro, inglese): categoria non contata, spese in coda, rata e viaggio in coda; 15 prove ok.
+
+## 2026-12-23 · Versione online alla pari (v48 → v67)
+- Unito `main` in `prova-supabase` e portate in `indipendente/src/server.js` le funzioni nate sul Mac dalla v49 (elenco in 07). `costruisci.py` adattato alle Impostazioni nuove (scheda "App e Mac spento", promemoria tolto, testo Apple Pay).
+- Provato in locale (8768, senza account, dati finti, 390 px chiaro/scuro): Home, Storico, categoria, Piano, viaggi, ricerca, rate, spostamenti, nome del viaggio, link Apple Pay; con un database finto l'ordine di invio di rinomina e spostamento. Non provato con un account vero.

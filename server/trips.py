@@ -214,8 +214,8 @@ def sync_months(wb: openpyxl.Workbook, trip_ws: Worksheet) -> None:
     months = {dt.date.fromisoformat(t["date"]).replace(day=1) for t in transactions(trip_ws) if t["date"]}
     name = trip_ws.title[len(PREFIX):]
     for ws in X.month_sheets(wb):
-        if not X.is_new_layout(ws):
-            continue  # i mesi vecchi (Settembre, Ottobre) non si toccano
+        if not X.is_new_layout(ws) or X.manual_trips(ws):
+            continue  # i mesi vecchi (Settembre, Ottobre), anche convertiti, non si toccano
         rows = _link_rows(ws, trip_ws.title)
         month = next((m for m in months if X.sheet_for(wb, m) is ws), None)
         if month is None:
@@ -314,6 +314,38 @@ def delete(wb: openpyxl.Workbook, name: str) -> None:
                 X.delete_row(month, r)
     _summary_remove(wb, ws.title[len(PREFIX):])
     del wb[ws.title]
+
+
+def rename(wb: openpyxl.Workbook, name: str, new_name: str) -> str:
+    """Cambia il nome del viaggio: foglio, titolo, riga nel riepilogo 'Viaggi', righe '✈️ Viaggio' nei mesi
+    e ogni formula che punta al foglio (openpyxl non le aggiorna da solo)."""
+    ws = get(wb, name)
+    new = clean_name(new_name)
+    if not new:
+        raise ValueError("Scrivi un nome per il viaggio")
+    old_title, new_title = ws.title, sheet_name(new)
+    old = old_title[len(PREFIX):]
+    if new_title == old_title:
+        return new
+    if new_title in wb.sheetnames:
+        raise ValueError(f"Esiste già un viaggio chiamato '{new}'")
+    q_old, q_new = "'" + old_title.replace("'", "''") + "'!", "'" + new_title.replace("'", "''") + "'!"
+    for sh in wb.worksheets:
+        for row in sh.iter_rows():
+            for c in row:
+                v = c.value
+                if isinstance(v, str) and v.startswith("=") and q_old in v:
+                    c.value = v.replace(q_old, q_new)
+                elif isinstance(v, str) and v == LINK_PREFIX + old:
+                    c.value = LINK_PREFIX + new
+    if SUMMARY in wb.sheetnames:
+        s = wb[SUMMARY]
+        for r in range(SUM_FIRST, SUM_LAST + 1):
+            if s.cell(r, 1).value == old:
+                s.cell(r, 1).value = new
+    ws.title = new_title
+    ws["A1"] = f"VIAGGIO - {new}"
+    return new
 
 
 def set_budget(ws: Worksheet, category: str, value: float) -> None:

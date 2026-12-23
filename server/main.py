@@ -10,6 +10,7 @@ import datetime as dt
 import ipaddress
 import json
 import re
+import shutil
 import os
 import subprocess
 import sys
@@ -19,6 +20,7 @@ from typing import Any
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -28,6 +30,7 @@ from . import importer
 from . import excel as X
 from . import trips as T
 from . import recurring as R
+from . import reminders as P
 from .updater import Updater, RESTART_CODE
 from .suggest import Suggester, ask_text, claude_cli, AI_MODE, context as user_context
 
@@ -38,6 +41,8 @@ BACKUPS = Path(os.environ.get("BUDGET_BACKUPS", ROOT / "backups"))
 PENDING = DATA / "pending.json"
 DONE = DATA / "done_ids.json"
 RECURRING = DATA / "recurring.json"
+SAVES = DATA / "salvataggi.json"                 # ultimo salvataggio dell'app: numero, ora, quante spese
+APP_COPY = BACKUPS / "ultimo-salvataggio-app.xlsx"  # copia del file subito dopo l'ultimo salvataggio dell'app
 
 lock = threading.RLock()
 updater = Updater(ROOT, DATA)
@@ -45,15 +50,29 @@ suggester = Suggester(DATA / "learned.json")
 _cache: dict = {"mtime": None, "wb": None}
 
 
+_json_lock = threading.Lock()  # due salvataggi insieme (es. profilo da iPhone e Mac) rovinavano il file
+
+
 def _read_json(path: Path, default):
-    return json.loads(path.read_text()) if path.exists() else default
+    if not path.exists():
+        return default
+    text = path.read_text()
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        # file rovinato da una vecchia scrittura doppia: tengo la parte valida all'inizio
+        try:
+            return json.JSONDecoder().raw_decode(text.strip())[0]
+        except json.JSONDecodeError:
+            return default
 
 
 def _write_json(path: Path, value) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(value, ensure_ascii=False, indent=1))
-    tmp.replace(path)
+    with _json_lock:
+        tmp = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")  # file temporaneo tutto suo
+        tmp.write_text(json.dumps(value, ensure_ascii=False, indent=1))
+        tmp.replace(path)
 
 
 def workbook():
@@ -64,9 +83,46 @@ def workbook():
         problem = None if X.TEMPLATE in wb.sheetnames else (
             "Il file Excel sembra tornato a una versione vecchia (manca il foglio _Modello). "
             "Di solito succede quando Excel salva una copia rimasta aperta: chiudi Excel e chiedi di ripristinarlo.")
-        _cache.update(mtime=mtime, wb=wb, problem=problem)
+        back = _went_back(wb)
+        if back and not problem:
+            problem = ("Il file Excel è tornato a una versione vecchia (di solito Excel ha salvato una copia rimasta aperta). "
+                       "Finché non scegli cosa fare, le spese nuove restano in attesa.")
+        _cache.update(mtime=mtime, wb=wb, problem=problem, went_back=back)
         suggester.load_history(X.history(wb), known_categories(wb))
     return _cache["wb"]
+
+
+class FileWentBack(X.ExcelLocked):
+    """Il file è tornato a una versione più vecchia dell'ultimo salvataggio dell'app: non ci scrivo sopra."""
+
+
+WENT_BACK_MSG = "Il file Excel è tornato a una versione vecchia: apri l'app e scegli cosa fare"
+
+
+def _went_back(wb) -> dict | None:
+    rec = _read_json(SAVES, {})
+    if not rec.get("count"):
+        return None  # l'app non ha ancora salvato con il controllo
+    have = X.save_count(wb)
+    if have is not None:
+        back = have < rec["count"]
+    else:  # numero sparito (file rifatto da un altro programma): guardo se mancano spese
+        back = X.expense_rows(wb) < rec.get("rows", 0)
+    return {"time": rec.get("time"), "file": have, "app": rec["count"]} if back else None
+
+
+def save_file(wb) -> None:
+    """Salva come X.save, ma prima controlla che il file non sia tornato indietro e poi segna il numero del salvataggio."""
+    if _cache.get("went_back"):
+        raise FileWentBack(str(XLSX))
+    n = max(_read_json(SAVES, {}).get("count") or 0, X.save_count(wb) or 0) + 1
+    X.set_save_count(wb, n)
+    X.save(wb, XLSX, BACKUPS)
+    try:
+        shutil.copy2(XLSX, APP_COPY)
+    except OSError as err:
+        print("copia dell'ultimo salvataggio:", err)
+    _write_json(SAVES, {"count": n, "time": dt.datetime.now().isoformat(timespec="seconds"), "rows": X.expense_rows(wb)})
 
 
 def current_sheet(wb, day: dt.date | None = None):
@@ -93,8 +149,10 @@ def write(fn):
         try:
             wb = workbook()
             result = fn(wb)
-            X.save(wb, XLSX, BACKUPS)
+            save_file(wb)
             return result
+        except FileWentBack:
+            raise HTTPException(409, WENT_BACK_MSG)
         except X.ExcelLocked:
             raise HTTPException(409, "Il file è aperto in Excel sul Mac: chiudilo e riprova")
         except X.RowChanged:
@@ -165,7 +223,7 @@ def _apply(e: Expense) -> dict:
             r = X.append_expense(wb, day, desc, amount, e.category, note)
             info = r if i == 0 else info
         info = {**info, "split": e.split}
-        X.save(wb, XLSX, BACKUPS)
+        save_file(wb)
     finally:
         _invalidate()
     if e.repeat is not None:
@@ -273,6 +331,49 @@ def _update_and_restart(force: bool = False) -> dict:
     return r
 
 
+PUSH = DATA / "push.json"
+
+
+def _spent_today(day: dt.date) -> bool:
+    """C'è almeno una spesa con la data di oggi (mese, viaggi o in attesa)?"""
+    iso = day.isoformat()
+    with lock:
+        wb = workbook()
+        ws = X.sheet_for(wb, day)
+        if ws is not None and any(t["date"] == iso for t in X.transactions(ws)):
+            return True
+        if any(t["date"] == iso for s in T.trip_sheets(wb) for t in T.transactions(s)):
+            return True
+    return any(p.get("date") == iso for p in _read_json(PENDING, []))
+
+
+def _reminders(now: dt.datetime | None = None) -> int:
+    """Manda il promemoria serale a chi tocca. Restituisce quanti ne ha mandati."""
+    now = now or dt.datetime.now()
+    subs = _read_json(PUSH, [])
+    todo = P.due(subs, now)
+    if not todo:
+        return 0
+    spent = _spent_today(now.date())
+    sent, gone = 0, set()
+    for sub in todo:
+        sub["last"] = now.date().isoformat()  # una volta al giorno, anche se hai già speso
+        if spent:
+            continue
+        code = P.send(sub, P.REMINDER_EN if sub.get("lang") == "en" else P.REMINDER, DATA)
+        if code in (404, 410):
+            gone.add(sub["endpoint"])
+        elif 200 <= code < 300:
+            sent += 1
+    with lock:
+        cur = {x["endpoint"]: x for x in _read_json(PUSH, [])}
+        for sub in todo:
+            if sub["endpoint"] in cur:
+                cur[sub["endpoint"]]["last"] = sub["last"]
+        _write_json(PUSH, [x for e, x in cur.items() if e not in gone])
+    return sent
+
+
 def _worker():
     last_subs = 0.0
     next_update = time.time() + 120  # primo controllo 2 minuti dopo l'avvio, poi ogni 6 ore
@@ -286,6 +387,11 @@ def _worker():
             _flush_pending()
         except Exception as err:
             print("flush:", err)
+        try:
+            if _reminders():
+                print("promemoria serale mandato")
+        except Exception as err:
+            print("promemoria:", err)
         if time.time() - last_subs > 1800:  # ogni mezz'ora
             last_subs = time.time()
             try:
@@ -309,6 +415,7 @@ def _worker():
 # ---------- API ----------
 
 app = FastAPI(title="Budget")
+app.add_middleware(GZipMiddleware, minimum_size=1000)  # pagina, script e dati compressi: circa un terzo del peso
 
 # Il server ascolta su tutte le interfacce, ma risponde solo al Mac stesso e ai dispositivi Tailscale
 ALLOWED_NETS = [ipaddress.ip_network(n) for n in ("127.0.0.0/8", "::1/128", "100.64.0.0/10", "fd7a:115c:a1e0::/48")]
@@ -349,23 +456,174 @@ def state(day: dt.date | None = None):
             "week": X.week_of(day),
             "summary": summary,
             "recent": recent[:30],
+            "due": _due(wb, ws) if ws else [],
             "descriptions": suggester.descriptions(),
             "pending": len(_read_json(PENDING, [])),
             "excel_open": X.is_locked(XLSX),
             "ai": {"mode": AI_MODE, "available": AI_MODE == "api" or bool(claude_cli())},
             "file": XLSX.name,
             "problem": _cache.get("problem"),
+            "went_back": _cache.get("went_back"),
         }
+
+
+@app.post("/api/file/restore")
+def file_restore():
+    """Rimette la copia fatta subito dopo l'ultimo salvataggio dell'app. Il file di adesso resta in backups/."""
+    with lock:
+        if X.is_locked(XLSX):
+            raise HTTPException(409, "Il file è aperto in Excel sul Mac: chiudilo (Cmd+Q) e riprova")
+        if not APP_COPY.exists():
+            raise HTTPException(404, "Non trovo la copia dell'ultimo salvataggio dell'app: ripristina da backups/")
+        stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
+        shutil.copy2(XLSX, BACKUPS / f"{XLSX.stem}-tornato-indietro-{stamp}{XLSX.suffix}")
+        tmp = XLSX.with_name(XLSX.stem + ".tmp" + XLSX.suffix)
+        shutil.copy2(APP_COPY, tmp)
+        tmp.replace(XLSX)
+        _invalidate()
+        workbook()
+    _flush_pending()
+    return {"status": "ok"}
+
+
+@app.post("/api/file/keep")
+def file_keep():
+    """Il file com'è va bene (es. l'hai cambiato tu in Excel): da qui in poi si riparte da questa versione."""
+    with lock:
+        wb = workbook()
+        _write_json(SAVES, {"count": X.save_count(wb) or 0, "time": dt.datetime.now().isoformat(timespec="seconds"),
+                            "rows": X.expense_rows(wb)})
+        _invalidate()
+        workbook()
+    _flush_pending()
+    return {"status": "ok"}
+
+
+# ---------- promemoria serale (notifiche) ----------
+
+class PushSub(BaseModel):
+    subscription: dict[str, Any]
+    time: str = "21:00"
+    lang: str = "it"
+
+
+class PushEndpoint(BaseModel):
+    endpoint: str
+
+
+@app.get("/api/push/key")
+def push_key():
+    return {"key": P.keys(DATA)["public"]}
+
+
+@app.post("/api/push/subscribe")
+def push_subscribe(body: PushSub):
+    sub = body.subscription
+    if not str(sub.get("endpoint", "")).startswith("https://") or not isinstance(sub.get("keys"), dict):
+        raise HTTPException(400, "Iscrizione non valida")
+    P.parse_time(body.time)
+    with lock:
+        subs = [x for x in _read_json(PUSH, []) if x["endpoint"] != sub["endpoint"]]
+        old = next((x for x in _read_json(PUSH, []) if x["endpoint"] == sub["endpoint"]), {})
+        subs.append({"endpoint": sub["endpoint"], "keys": sub["keys"], "time": body.time, "lang": body.lang,
+                     "last": old.get("last"), "created": old.get("created") or dt.date.today().isoformat()})
+        _write_json(PUSH, subs)
+    return {"status": "ok"}
+
+
+@app.post("/api/push/unsubscribe")
+def push_unsubscribe(body: PushEndpoint):
+    with lock:
+        _write_json(PUSH, [x for x in _read_json(PUSH, []) if x["endpoint"] != body.endpoint])
+    return {"status": "ok"}
+
+
+@app.post("/api/push/test")
+def push_test(body: PushEndpoint):
+    sub = next((x for x in _read_json(PUSH, []) if x["endpoint"] == body.endpoint), None)
+    if sub is None:
+        raise HTTPException(404, "Promemoria non attivo su questo dispositivo")
+    code = P.send(sub, P.TEST_EN if sub.get("lang") == "en" else P.TEST, DATA)
+    if not 200 <= code < 300:
+        raise HTTPException(502, f"La notifica non è partita (codice {code}): riprova o spegni e riaccendi il promemoria")
+    return {"status": "ok"}
 
 
 class SuggestIn(BaseModel):
     description: str
     ai: bool = False
     date: dt.date | None = None
+    trip: str | None = None  # spesa di un viaggio: suggerisco tra le categorie del viaggio
+
+
+# Categoria del mese (o parola nella descrizione) → pezzi del nome delle categorie dei viaggi, in ordine di preferenza.
+# Le categorie dei viaggi hanno nomi diversi ("Cibo Ristorazione", "Trasporto Locale"…): così il suggerimento
+# del mese diventa quello giusto nel viaggio.
+TRIP_MAP = [
+    (("spesa", "supermerc"), ("cibo spesa", "spesa", "cibo")),
+    (("mensa", "fast food", "ristor", "bar", "caff"), ("ristor", "cibo")),
+    (("trasport",), ("trasporto locale", "trasport")),
+    (("svago",), ("intratten", "attivit", "svago")),
+    (("abbigliam", "cura personale", "regal", "casa"), ("shopping", "personale")),
+    (("commission", "varie"), ("imprevist", "commission")),
+    (("affitto",), ("alloggio",)),
+]
+TRIP_WORDS = [  # parole tipiche dei viaggi che i mesi non conoscono
+    (r"\b(hotel|airbnb|hostel|ostello|booking|b&b|bnb|alloggio|appartamento)\b", ("alloggio",)),
+    (r"\b(volo|aereo|ryanair|easyjet|wizz|lufthansa|ita airways|vueling|flixbus|blablacar)\b", ("trasporto principale", "trasport")),
+    (r"\b(metro|tram|bus|autobus|taxi|uber|bolt|navetta|monopattino|bici)\b", ("trasporto locale", "trasport")),
+    (r"\b(museo|mostra|tour|ingresso|biglietto museo|concerto|escursione)\b", ("intratten", "attivit", "svago")),
+    (r"\b(souvenir|regalo|magnete|cartolina)\b", ("shopping", "personale")),
+]
+
+
+def _trip_pick(known: list[str], roots) -> str | None:
+    for r in roots:
+        for k in known:
+            if r in k.casefold():
+                return k
+    return None
+
+
+def _trip_suggest(description: str, trip: str) -> dict:
+    with lock:
+        wb = workbook()
+        known = [c for c, _ in T.categories(T.get(wb, trip))]
+        history = [t for ws in T.trip_sheets(wb) for t in T.transactions(ws)]
+        month_known = known_categories(wb)
+    scores: dict[str, tuple[float, str]] = {}
+
+    def add(cat, score, source):
+        if cat and (cat not in scores or score > scores[cat][0]):
+            scores[cat] = (round(score, 2), source)
+
+    # 1) come le hai già messe nei viaggi (stessa descrizione o simile), più le correzioni ricordate
+    ts = Suggester(DATA / "learned_trips.json")
+    ts.load_history(history, known)
+    for c in ts.suggest(description, known, use_ai=False)["suggestions"]:
+        if not c["new"]:
+            add(c["category"], c["score"], c["source"])
+    # 2) parole tipiche dei viaggi
+    key = description.casefold()
+    for pattern, roots in TRIP_WORDS:
+        if re.search(pattern, key):
+            add(_trip_pick(known, roots), 0.88, "parole chiave")  # nei viaggi contano più delle abitudini del mese
+    # 3) il suggerimento delle spese del mese, tradotto nelle categorie del viaggio
+    for m in suggester.suggest(description, month_known, use_ai=False)["suggestions"]:
+        mc = m["category"].casefold()
+        for month_roots, trip_roots in TRIP_MAP:
+            if any(r in mc for r in month_roots):
+                add(_trip_pick(known, trip_roots), m["score"] * 0.9, "dal mese")
+                break
+    ranked = sorted(({"category": c, "score": v[0], "source": v[1], "new": False} for c, v in scores.items()),
+                    key=lambda x: -x["score"])[:3]
+    return {"description": description, "suggestions": ranked, "ai_used": False}
 
 
 @app.post("/api/suggest")
 def suggest(body: SuggestIn):
+    if body.trip:
+        return _trip_suggest(body.description, body.trip)
     with lock:
         known = known_categories(workbook(), body.date)
     return suggester.suggest(body.description, known, use_ai=body.ai)
@@ -381,6 +639,9 @@ def add_expense(e: Expense):
             return {"status": "queued", "reason": "Excel è aperto: la scrivo appena lo chiudi"}
         try:
             info = _apply(e)
+        except FileWentBack:
+            _write_json(PENDING, _read_json(PENDING, []) + [json.loads(e.model_dump_json())])
+            return {"status": "queued", "reason": "Il file Excel è tornato indietro: la scrivo dopo che scegli cosa fare (avviso in cima)"}
         except X.ExcelLocked:
             _write_json(PENDING, _read_json(PENDING, []) + [json.loads(e.model_dump_json())])
             return {"status": "queued", "reason": "Excel è aperto: la scrivo appena lo chiudi"}
@@ -456,7 +717,25 @@ def month(sheet: str):
         ws = wb[sheet]
         txs = sorted(X.transactions(ws), key=lambda t: (t["date"] or "", t["row"]), reverse=True)
         return {"summary": X.summary(ws), "transactions": txs,
-                "categories": [c for c, _ in X.budget_table(ws)], "planned": _planned(wb, ws)}
+                "categories": [c for c, _ in X.budget_table(ws)], "planned": _planned(wb, ws), "due": _due(wb, ws)}
+
+
+def _due(wb, ws) -> list[dict]:
+    """Pagamenti fissi del mese non ancora registrati: abbonamenti e volte future dei pagamenti ripetuti.
+    (L'affitto lo aggiunge l'app: è la sua categoria ancora a zero.) Un abbonamento risulta pagato se una spesa
+    del mese contiene il suo nome, anche con un importo diverso."""
+    planned = _planned(wb, ws)
+    out = [{"name": p["description"], "category": p["category"], "amount": p["amount"], "date": p["date"]} for p in planned]
+    if not X.is_new_layout(ws):
+        return out
+    names = [str(t["description"] or "").casefold() for t in X.transactions(ws)]
+    rules = {str(r["name"]).casefold() for r in _read_json(RECURRING, [])}
+    cat = X.canonical("Abbonamenti", [c for c, _ in X.budget_table(ws)]) or "Abbonamenti"
+    for s in X.subscriptions(ws):
+        key = s["name"].casefold()
+        if not s["done"] and key not in rules and not any(key in n for n in names):
+            out.append({"name": s["name"], "category": cat, "amount": s["amount"], "day": s["day"]})
+    return out
 
 
 def _planned(wb, ws) -> list[dict]:
@@ -566,6 +845,116 @@ def edit_expense(body: EditIn):
 def delete_expense(body: DeleteIn):
     write(lambda wb: X.delete_expense(wb, body.sheet, body.row, body.expect.model_dump()))
     return {"status": "deleted"}
+
+
+def _fold(text) -> str:
+    """Minuscolo e senza accenti, per cercare "cafe" e trovare "Café"."""
+    import unicodedata
+    return "".join(c for c in unicodedata.normalize("NFD", str(text or "").casefold()) if unicodedata.category(c) != "Mn")
+
+
+@app.get("/api/search")
+def search(q: str, limit: int = 200):
+    """Cerca tra tutte le spese (mesi e viaggi): descrizione, categoria, note; un numero cerca anche l'importo."""
+    words = _fold(q).split()
+    if not words:
+        return {"q": q, "results": [], "total": 0, "count": 0}
+    num = None
+    try:
+        num = float(q.strip().replace("€", "").replace(",", "."))
+    except ValueError:
+        pass
+    with lock:
+        wb = workbook()
+        txs = [t for t in X.history(wb) if not t.get("trip")]  # le righe-link dei viaggi: meglio le spese vere
+        for ws in T.trip_sheets(wb):
+            txs += T.transactions(ws)
+    out = []
+    for t in txs:
+        hay = _fold(f"{t['description']} {t.get('category') or ''} {t.get('note') or ''} {t.get('trip') or ''}")
+        if all(w in hay for w in words) or (num is not None and abs(t["amount"] - num) < 0.005):
+            out.append(t)
+    out.sort(key=lambda t: (t["date"] or "", t["row"]), reverse=True)
+    return {"q": q, "results": out[:limit], "count": len(out), "total": round(sum(t["amount"] for t in out), 2)}
+
+
+RATE_RE = re.compile(r"^Rata (\d+) di (\d+) · totale ([\d.,]+) €")
+
+
+@app.get("/api/installments")
+def installments_list():
+    """Spese divise in rate (dalla schermata ＋ "Dividi"): una riga per spesa, con rate pagate e prossima."""
+    with lock:
+        txs = X.history(workbook())
+    today = dt.date.today().isoformat()
+    groups: dict[tuple, dict] = {}
+    for t in txs:
+        m = RATE_RE.match(str(t.get("note") or ""))
+        if not m:
+            continue
+        k, n, total = int(m.group(1)), int(m.group(2)), m.group(3)
+        name = re.sub(rf"\s*\({k}/{n}\)$", "", t["description"])
+        g = groups.setdefault((name.casefold(), n, total), {"name": name, "category": t["category"], "count": n,
+                                                            "total": float(total.replace(".", "").replace(",", ".")),
+                                                            "rates": []})
+        g["rates"].append({"n": k, "date": t["date"], "amount": t["amount"], "sheet": t["sheet"]})
+    out = []
+    for g in groups.values():
+        g["rates"].sort(key=lambda r: r["n"])
+        paid = [r for r in g["rates"] if (r["date"] or "") <= today]
+        nxt = next((r for r in g["rates"] if (r["date"] or "") > today), None)
+        out.append({**g, "paid": len(paid), "paid_amount": round(sum(r["amount"] for r in paid), 2),
+                    "next": nxt, "done": nxt is None})
+    out.sort(key=lambda g: (g["done"], g["next"]["date"] if g["next"] else ""))
+    return {"items": out}
+
+
+class MoveIn(BaseModel):
+    sheet: str | None = None    # da: spesa di un mese …
+    trip: str | None = None     # … oppure di un viaggio
+    row: int
+    expect: Expect
+    to_trip: str | None = None  # a: un viaggio (None = spese del mese, nel mese della sua data)
+    category: str = Field(min_length=1)
+
+
+def _move(wb, body: MoveIn) -> dict:
+    """Sposta una spesa tra il mese e un viaggio (o tra due viaggi): stessa data, descrizione, importo e note.
+    Tutto in un solo salvataggio: se qualcosa va storto il file non cambia."""
+    if bool(body.sheet) == bool(body.trip):
+        raise ValueError("Indica da dove spostare la spesa")
+    if body.trip and body.to_trip and T.clean_name(body.trip) == T.clean_name(body.to_trip):
+        raise ValueError("La spesa è già in questo viaggio: per cambiare categoria usa Modifica")
+    expect = body.expect.model_dump()
+    if body.trip:
+        src = T.get(wb, body.trip)
+        row = T._check(src, body.row, expect)
+        t = next(x for x in T.transactions(src) if x["row"] == row)
+    else:
+        if body.sheet not in wb.sheetnames:
+            raise ValueError("Mese non trovato")
+        src = wb[body.sheet]
+        row = X._check_row(src, body.row, expect)
+        t = next(x for x in X.transactions(src) if x["row"] == row)
+    day = dt.date.fromisoformat(t["date"]) if t["date"] else dt.date.today()
+    # prima tolgo, poi scrivo: così le righe non si spostano sotto i piedi
+    if body.trip:
+        T.delete_expense(wb, body.trip, row, expect)
+    else:
+        X.delete_expense(wb, body.sheet, row, expect)
+    if body.to_trip:
+        info = T.add_expense(wb, body.to_trip, day, t["description"], t["amount"], body.category, t["note"],
+                             new_category_budget=0.0)
+        return {**info, "where": "✈️ " + info["trip"]}
+    ws, _ = X.ensure_month(wb, day)
+    X.ensure_category(wb, ws, body.category.strip())
+    info = X.append_expense(wb, day, t["description"], t["amount"], body.category.strip(), t["note"])
+    return {**info, "where": info["sheet"]}
+
+
+@app.post("/api/expenses/move")
+def move_expense(body: MoveIn):
+    return {"status": "moved", **write(lambda wb: _move(wb, body))}
 
 
 # ---------- budget assistito ----------
@@ -860,6 +1249,17 @@ def trip_delete(body: TripName):
     return {"status": "deleted"}
 
 
+class TripRename(BaseModel):
+    name: str
+    new_name: str = Field(min_length=1)
+
+
+@app.post("/api/trips/rename")
+def trip_rename(body: TripRename):
+    new = write(lambda wb: T.rename(wb, body.name, body.new_name))
+    return {"status": "ok", "name": new}
+
+
 class TripExpense(BaseModel):
     trip: str
     date: dt.date
@@ -878,6 +1278,7 @@ def trip_add(body: TripExpense):
             return {"status": "duplicate"}
     info = write(lambda wb: T.add_expense(wb, body.trip, body.date, body.description.strip(), body.amount,
                                           body.category, body.note, body.new_category_budget))
+    Suggester(DATA / "learned_trips.json").learn(body.description, info.get("category") or body.category)
     if body.id:
         with lock:
             _write_json(DONE, sorted(set(_read_json(DONE, [])) | {body.id})[-2000:])

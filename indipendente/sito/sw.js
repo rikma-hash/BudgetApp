@@ -2,8 +2,8 @@
 // Strategia "prima la copia": la pagina e i suoi file arrivano SUBITO dalla copia salvata (anche a Mac spento,
 // e senza attese che su iPhone, aprendo l'icona della Home, lasciano lo schermo vuoto); in sottofondo si scarica
 // la versione dal Mac e si aggiorna la copia. Quando esce una versione nuova di questo file l'app si ricarica da sola.
-const CACHE = "spese-indip-9c7acb45";
-const SHELL = ["/", "/i18n.js?v=48", "/app.js?v=48", "/style.css?v=48", "/extra.css?v=9c7acb45", "/config.js?v=9c7acb45", "/manifest.webmanifest", "/icon.svg", "/icon-180.png", "/icon-512.png", "/keywords.json", "/vendor/supabase.min.js", "/vendor/xlsx.full.min.js", "/store.js?v=9c7acb45", "/server.js?v=9c7acb45", "/excel.js?v=9c7acb45", "/importer.js?v=9c7acb45", "/login.js?v=9c7acb45"];
+const CACHE = "spese-indip-401aa2ef";
+const SHELL = ["/", "/i18n.js?v=67", "/app.js?v=67", "/style.css?v=67", "/extra.css?v=401aa2ef", "/config.js?v=401aa2ef", "/manifest.webmanifest", "/icon.svg", "/icon-180.png", "/icon-512.png", "/keywords.json", "/vendor/supabase.min.js", "/vendor/xlsx.full.min.js", "/store.js?v=401aa2ef", "/server.js?v=401aa2ef", "/excel.js?v=401aa2ef", "/importer.js?v=401aa2ef", "/login.js?v=401aa2ef"];
 
 // "scatola nera": ultimi eventi, letti dall'app e mandati al Mac quando torna raggiungibile (/api/diag)
 let diagQueue = Promise.resolve();
@@ -47,4 +47,21 @@ self.addEventListener("fetch", (e) => {
     return update;
   }));
   e.waitUntil(update.catch(() => {}));
+});
+
+// ---------- promemoria serale (notifica dal Mac) ----------
+self.addEventListener("push", (e) => {
+  let d = {};
+  try { d = e.data ? e.data.json() : {}; } catch { d = { body: e.data?.text() }; }
+  e.waitUntil(self.registration.showNotification(d.title || "Spese", {
+    body: d.body || "", icon: "/static/icon-180.png", badge: "/static/icon-180.png", tag: "promemoria", data: { url: d.url || "/#home" } }));
+});
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  const url = e.notification.data?.url || "/#home";
+  e.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
+    const c = list.find((x) => new URL(x.url).origin === location.origin);
+    if (c) return c.focus().then(() => c.navigate ? c.navigate(url) : null).catch(() => self.clients.openWindow(url));
+    return self.clients.openWindow(url);
+  }));
 });

@@ -170,8 +170,9 @@ function year() {
   const total = Object.fromEntries(["income", "budget", "spent", "surplus", "saved"].map((f) => [f, r2(counted.reduce((a, r) => a + r[f], 0))]));
   return { months: rows, total };
 }
+/** Surplus/deficit dei mesi conclusi prima di `key`: entrate − speso (come in Risparmi), non budget − speso. */
 function carryBefore(key) {
-  return r2(year().months.filter((m) => m.key < key && !m.future && !m.current).reduce((a, m) => a + m.surplus, 0));
+  return r2(year().months.filter((m) => m.key < key && !m.future && !m.current).reduce((a, m) => a + m.saved, 0));
 }
 
 // ---------- suggerimento della categoria ----------
@@ -190,10 +191,10 @@ function fromKeywords(key) {
   }
   return scores;
 }
-function historyIndex() {
-  const names = catNames(), idx = new Map();
+function historyIndex(names = catNames(), trips = false) {
+  const idx = new Map();
   for (const e of db().expenses) {
-    if (e.trip) continue;
+    if (!!e.trip !== trips) continue;
     const c = canonical(e.category || "", names); if (!c) continue;
     const k = normalize(e.description);
     if (!idx.has(k)) idx.set(k, {});
@@ -206,7 +207,7 @@ function tokenSet(a, b) {
   let inter = 0; A.forEach((w) => B.has(w) && inter++);
   return inter ? (100 * inter) / Math.min(A.size, B.size) : 0;
 }
-function suggest(description, known = catNames()) {
+function suggest(description, known = catNames(), trips = false) {
   const key = normalize(description);
   const knownCf = new Map(known.map((k) => [cf(k), k]));
   const merged = new Map();
@@ -216,9 +217,9 @@ function suggest(description, known = catNames()) {
     if (!cur || score > cur.score) merged.set(cf(canon), { category: canon, score: r2(score), source, new: !knownCf.has(cf(canon)) });
   };
   if (key) {
-    const learned = settings().learned || {};
+    const learned = settings()[trips ? "learned_trips" : "learned"] || {};
     if (learned[key]) add(learned[key], 1, "storico");
-    const idx = historyIndex();
+    const idx = trips ? historyIndex(known, true) : historyIndex();
     if (idx.has(key)) {
       const counts = idx.get(key), total = Object.values(counts).reduce((a, b) => a + b, 0);
       for (const [c, n] of Object.entries(counts)) add(c, 0.6 + 0.35 * n / total, "storico");
@@ -234,9 +235,41 @@ function suggest(description, known = catNames()) {
   const ranked = [...merged.values()].sort((a, b) => b.score - a.score || a.new - b.new).slice(0, 3);
   return { description, suggestions: ranked, ai_used: false };
 }
-function learn(description, category) {
+function learn(description, category, field = "learned") {
   const s = settings();
-  s.learned = { ...(s.learned || {}), [normalize(description)]: category };
+  s[field] = { ...(s[field] || {}), [normalize(description)]: category };
+}
+
+// spese dei viaggi: suggerisco tra le categorie del viaggio (come _trip_suggest in main.py)
+const TRIP_MAP = [
+  [["spesa", "supermerc"], ["cibo spesa", "spesa", "cibo"]],
+  [["mensa", "fast food", "ristor", "bar", "caff"], ["ristor", "cibo"]],
+  [["trasport"], ["trasporto locale", "trasport"]],
+  [["svago"], ["intratten", "attivit", "svago"]],
+  [["abbigliam", "cura personale", "regal", "casa"], ["shopping", "personale"]],
+  [["commission", "varie"], ["imprevist", "commission"]],
+  [["affitto"], ["alloggio"]],
+];
+const TRIP_WORDS = [
+  [/\b(hotel|airbnb|hostel|ostello|booking|b&b|bnb|alloggio|appartamento)\b/, ["alloggio"]],
+  [/\b(volo|aereo|ryanair|easyjet|wizz|lufthansa|ita airways|vueling|flixbus|blablacar)\b/, ["trasporto principale", "trasport"]],
+  [/\b(metro|tram|bus|autobus|taxi|uber|bolt|navetta|monopattino|bici)\b/, ["trasporto locale", "trasport"]],
+  [/\b(museo|mostra|tour|ingresso|biglietto museo|concerto|escursione)\b/, ["intratten", "attivit", "svago"]],
+  [/\b(souvenir|regalo|magnete|cartolina)\b/, ["shopping", "personale"]],
+];
+function tripSuggest(description, trip) {
+  tripRow(trip);
+  const known = tripCats(trip).map((c) => c.name), scores = new Map();
+  const add = (cat, score, source) => { if (cat && (!scores.has(cat) || score > scores.get(cat).score)) scores.set(cat, { category: cat, score: r2(score), source, new: false }); };
+  const pickCat = (roots) => { for (const x of roots) { const k = known.find((c) => cf(c).includes(x)); if (k) return k; } return null; };
+  // 1) come le hai già messe nei viaggi; 2) parole tipiche dei viaggi; 3) il suggerimento del mese, tradotto
+  suggest(description, known, true).suggestions.filter((c) => !c.new).forEach((c) => add(c.category, c.score, c.source));
+  for (const [re, roots] of TRIP_WORDS) if (re.test(cf(description))) add(pickCat(roots), 0.88, "parole chiave");
+  for (const m of suggest(description).suggestions) {
+    const hit = TRIP_MAP.find(([month]) => month.some((x) => cf(m.category).includes(x)));
+    if (hit) add(pickCat(hit[1]), m.score * 0.9, "dal mese");
+  }
+  return { description, suggestions: [...scores.values()].sort((a, b) => b.score - a.score).slice(0, 3), ai_used: false };
 }
 function renameLearned(from, to) {
   const l = settings().learned || {};
@@ -466,9 +499,24 @@ function plannedIn(key) {
   }
   return out.sort((a, b) => (a.date < b.date ? 1 : -1));
 }
+/** Pagamenti fissi del mese non ancora registrati: volte future dei ripetuti + abbonamenti senza una spesa che ne contenga il nome.
+    (L'affitto lo aggiunge l'app.) Gli abbonamenti qui sono uguali per tutti i mesi: nei mesi passati non li conto. */
+function dueIn(key) {
+  const out = plannedIn(key).map((p) => ({ name: p.description, category: p.category, amount: p.amount, date: p.date }));
+  if (key < keyOf(isoToday())) return out;
+  const names = monthExpenses(key).map((e) => cf(e.description));
+  const rules = new Set((settings().recurring || []).map((r) => cf(r.name)));
+  const cat = canonical("Abbonamenti", catNames()) || "Abbonamenti";
+  for (const s of subsSorted()) {
+    const k = cf(s.name);
+    if (!rules.has(k) && !names.some((n) => n.includes(k))) out.push({ name: s.name, category: cat, amount: s.amount, day: s.day });
+  }
+  return out;
+}
 const applyAuto = () => [...applySubscriptions(), ...applyRecurring()];
 
 // ---------- viaggi ----------
+const cleanTrip = (name) => String(name || "").replace(/[\\/?*[\]:]/g, " ").replace(/\s+/g, " ").trim().slice(0, 28);
 const tripRow = (name) => { const t = db().trips.find((x) => x.name === name); if (!t) throw new HttpError(404, `Viaggio '${name}' non trovato`); return t; };
 const tripCats = (name) => db().trip_categories.filter((c) => c.trip === name).sort((a, b) => a.position - b.position);
 function tripSummary(name) {
@@ -618,13 +666,64 @@ const routes = {
   "GET /api/state": (q) => {
     const day = q.day || isoToday(), key = keyOf(day), keys = monthKeys();
     const recent = transactions(key, keys).sort(byDateDesc).slice(0, 30);
-    return { today: day, week: weekOf(day), summary: summary(key, keys), recent, descriptions: [...historyIndex().keys()].sort(),
-      pending: 0, excel_open: false, ai: { mode: "off", available: false }, file: "online", problem: null };
+    return { today: day, week: weekOf(day), summary: summary(key, keys), recent, due: dueIn(key), descriptions: [...historyIndex().keys()].sort(),
+      pending: 0, excel_open: false, ai: { mode: "off", available: false }, file: "online", problem: null, went_back: null };
   },
-  "POST /api/suggest": (q, b) => suggest(b.description || ""),
+  "POST /api/suggest": (q, b) => (b.trip ? tripSuggest(b.description || "", b.trip) : suggest(b.description || "")),
   "POST /api/expenses": (q, b) => addExpense(b),
   "POST /api/expenses/edit": (q, b) => editExpense(b),
   "POST /api/expenses/delete": (q, b) => { const e = findExpense(b.row, b.expect); db().expenses = db().expenses.filter((x) => x !== e); return { status: "deleted" }; },
+
+  // sposta una spesa tra il mese e un viaggio (o tra due viaggi): cambiano solo il posto e la categoria
+  "POST /api/expenses/move": (q, b) => {
+    if (!!b.sheet === !!b.trip) throw bad("Indica da dove spostare la spesa");
+    if (b.trip && b.trip === b.to_trip) throw bad("La spesa è già in questo viaggio: per cambiare categoria usa Modifica");
+    const name = String(b.category || "").trim();
+    if (!name) throw bad("Scegli una categoria");
+    const e = findExpense(b.row, b.expect, b.trip || null);
+    if (b.to_trip) {
+      tripRow(b.to_trip);
+      e.category = canonical(name, tripCats(b.to_trip).map((c) => c.name)) || addTripCategory(b.to_trip, name, 0);
+      e.trip = b.to_trip;
+      return { status: "moved", trip: b.to_trip, row: row(e.id), category: e.category, where: "✈️ " + b.to_trip };
+    }
+    ensureMonth(keyOf(e.date));
+    e.category = ensureCategory(name);
+    e.trip = null;
+    const sheet = labelOf(keyOf(e.date));
+    return { status: "moved", sheet, row: row(e.id), week: weekOf(e.date), category: e.category, where: sheet };
+  },
+  // cerca tra tutte le spese (mesi e viaggi): descrizione, categoria, note; un numero cerca anche l'importo
+  "GET /api/search": (q) => {
+    const fold = (x) => String(x || "").toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");
+    const text = q.q || "", words = fold(text).split(/\s+/).filter(Boolean);
+    if (!words.length) return { q: text, results: [], total: 0, count: 0 };
+    const plain = text.trim().replace("€", "").replace(",", ".").trim(), num = plain && !isNaN(+plain) ? +plain : null;
+    const keys = monthKeys();
+    const out = db().expenses.map((e) => (e.trip ? tripTx(e) : tx(e, keys))).filter((t) => {
+      const hay = fold(`${t.description} ${t.category || ""} ${t.note || ""} ${t.trip || ""}`);
+      return words.every((w) => hay.includes(w)) || (num !== null && Math.abs(t.amount - num) < 0.005);
+    }).sort(byDateDesc);
+    return { q: text, results: out.slice(0, +q.limit || 200), count: out.length, total: r2(out.reduce((a, t) => a + t.amount, 0)) };
+  },
+  // spese divise in rate ("Dividi su più mesi"): una riga per spesa, con rate pagate e prossima
+  "GET /api/installments": () => {
+    const today = isoToday(), keys = monthKeys(), groups = new Map();
+    for (const e of db().expenses) {
+      const m = !e.trip && /^Rata (\d+) di (\d+) · totale ([\d.,]+) €/.exec(e.note || "");
+      if (!m) continue;
+      const suffix = ` (${m[1]}/${m[2]})`, name = e.description.endsWith(suffix) ? e.description.slice(0, -suffix.length) : e.description;
+      const id = JSON.stringify([cf(name), m[2], m[3]]);
+      if (!groups.has(id)) groups.set(id, { name, category: e.category, count: +m[2], total: +m[3].replace(/\./g, "").replace(",", "."), rates: [] });
+      groups.get(id).rates.push({ n: +m[1], date: e.date, amount: e.amount, sheet: labelOf(keyOf(e.date), keys) });
+    }
+    const items = [...groups.values()].map((g) => {
+      g.rates.sort((a, b) => a.n - b.n);
+      const paid = g.rates.filter((x) => x.date <= today), next = g.rates.find((x) => x.date > today) || null;
+      return { ...g, paid: paid.length, paid_amount: r2(paid.reduce((a, x) => a + x.amount, 0)), next, done: !next };
+    });
+    return { items: items.sort((a, b) => a.done - b.done || (a.next?.date || "").localeCompare(b.next?.date || "")) };
+  },
 
   "GET /api/months": () => {
     const keys = monthKeys(), today = isoToday(), cur = keyOf(today), nxt = addMonthsKey(cur, 1);
@@ -640,7 +739,7 @@ const routes = {
   },
   "GET /api/month": (q) => {
     const key = sheetKey(q.sheet), keys = monthKeys();
-    return { summary: summary(key, keys), transactions: transactions(key, keys).sort(byDateDesc), categories: catNames(), planned: plannedIn(key) };
+    return { summary: summary(key, keys), transactions: transactions(key, keys).sort(byDateDesc), categories: catNames(), planned: plannedIn(key), due: dueIn(key) };
   },
   "GET /api/recurring": () => ({ items: (settings().recurring || []).map((r) => ({ ...r, next: repNext(r) })) }),
   "POST /api/recurring/edit": (q, b) => {
@@ -719,7 +818,7 @@ const routes = {
     return { status: "ok", added: applySubscriptions() };
   },
 
-  "GET /api/profile": () => { const { learned, subs_log, recurring, ...rest } = settings(); return rest; },
+  "GET /api/profile": () => { const { learned, learned_trips, subs_log, recurring, ...rest } = settings(); return rest; },
   "PUT /api/profile": (q, b) => { Object.assign(settings(), b); return { status: "ok" }; },
   "GET /api/balance": () => {
     const bal = settings().balance || {};
@@ -751,8 +850,17 @@ const routes = {
     const cats = tripCats(q.name).map((c) => c.name);
     return { summary: tripSummary(q.name), transactions: tripExpenses(q.name).map(tripTx).sort(byDateDesc), categories: cats, free_slots: TRIP_MAX_CATS - cats.length };
   },
+  "POST /api/trips/rename": (q, b) => {
+    const t = tripRow(b.name), name = cleanTrip(b.new_name);
+    if (!name) throw bad("Scrivi un nome per il viaggio");
+    if (db().trips.some((x) => x !== t && cf(x.name) === cf(name))) throw bad(`Esiste già un viaggio chiamato '${name}'`);
+    db().trip_categories.forEach((c) => { if (c.trip === b.name) c.trip = name; });
+    db().expenses.forEach((e) => { if (e.trip === b.name) e.trip = name; });
+    t.name = name;
+    return { status: "ok", name };
+  },
   "POST /api/trips": (q, b) => {
-    const name = String(b.name || "").replace(/[\\/?*[\]:]/g, " ").replace(/\s+/g, " ").trim().slice(0, 28);
+    const name = cleanTrip(b.name);
     if (!name) throw bad("Scrivi il nome del viaggio");
     if (db().trips.some((t) => cf(t.name) === cf(name))) throw bad(`Il viaggio '${name}' esiste già`);
     db().trips.push({ name, note: b.note || null, position: Math.max(-1, ...db().trips.map((t) => t.position)) + 1 });
@@ -779,6 +887,7 @@ const routes = {
     ensureMonth(keyOf(b.date));
     const e = { id: isUuid(b.id) ? b.id : uuid(), date: b.date, description: b.description.trim(), amount: r2(b.amount), category: cat, note: b.note || null, trip: b.trip };
     db().expenses.push(e);
+    learn(b.description, cat, "learned_trips");
     return { status: "saved", trip: b.trip, row: row(e.id), category: cat };
   },
   "POST /api/trips/edit": (q, b) => {

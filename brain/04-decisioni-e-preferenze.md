@@ -20,7 +20,8 @@
 | Settembre/Ottobre | Non si modificano (struttura vecchia, settimane scritte a mano) | Sono storico |
 | Surplus/deficit | Riga nel Budget: l'utente sceglie se aggiungerlo/sottrarlo e quanto | "Posso decidere di aggiungerlo o sottrarlo" |
 | Categorie | Rinominare, eliminare, cambiare budget, cambiare categoria di una spesa | Tutte richieste |
-| Totali | Pulsanti "senza affitto" e "senza viaggi" | Richiesta |
+| Totali | Si tocca il quadratino colorato della categoria per non contarla (dalla v65; il nome la apre): diventa grigia anche nel grafico (dal 21/12, al posto dei pulsanti "senza affitto/viaggi") | Richiesta |
+| Grafica | Grafico a torta con un colore per categoria in Home, Storico e Budget; le emoji restano, dentro il quadratino colorato | Richiesta 21/12 |
 | Viaggi | Un foglio per viaggio **nel file del budget** (template dell'utente), riepilogo nel foglio `Viaggi`, **una riga per viaggio per mese** in categoria Viaggi | Scelte dell'utente |
 | Schermata + | **Elenco** di categorie (la griglia "si buggava"), pagina intera, Salva fisso | Problemi reali sull'iPhone |
 | Piano budget | Scala Entrate → Da parte → Mesi scorsi → **Puoi spendere**; risparmio mostrato in €/mese e €/anno; quiz che regola la proposta | "Distinzione chiara tra budget e quanto voglio spendere" (2/11) |
