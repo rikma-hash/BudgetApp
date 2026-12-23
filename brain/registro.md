@@ -254,3 +254,9 @@
 
 ## 2026-12-21 · Storico: tendina per tutti i mesi (v66, per l'app dell'utente + amici)
 - All'utente piaceva la riga da aprire: ora grafico e categorie sono chiusi in tendina anche nei mesi passati e futuri. Provato su copia a 390 px.
+
+## 2026-12-23 · Home: tornano Oggi e Questa settimana, scritta più chiara (v67, per l'app dell'utente + amici)
+- L'utente cercava "quanto ho speso oggi e questa settimana" (tolti in v65): rimessi sotto il grafico. "Ti mancano" → "Oltre il budget, pagato tutto". "Ancora da pagare" gli piace: resta.
+- L'abbonamento non più attivo che vedeva in "Ancora da pagare" veniva dall'elenco Abbonamenti: era già stato tolto da tutti i mesi e da `_Modello` il 23/12, file vero non toccato da Claude.
+- Versione online: nessuna modifica, è ferma alla v48 (ha già i due riquadri e non ha "Ancora da pagare").
+- Provato su copia (8766, 390 px chiaro/scuro, inglese): categoria non contata, spese in coda, rata e viaggio in coda; 15 prove ok.

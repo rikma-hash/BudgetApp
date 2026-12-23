@@ -107,7 +107,7 @@ const EXACT = {
   "nessun budget": "no budget", "Totale del viaggio · tocca per aprirlo": "Trip total · tap to open",
   "Tocca il nome per aprirla · il quadratino per non contarla": "Tap the name to open it · the square to leave it out",
   "Tocca il nome per le sue spese · il quadratino per non contarla": "Tap the name for its expenses · the square to leave it out",
-  "Davvero liberi": "Really free", "Ti mancano": "You're short by", "Ancora da pagare": "Still to pay", "Ancora da pagare ▾": "Still to pay ▾", "Ancora da pagare ▴": "Still to pay ▴",
+  "Davvero liberi": "Really free", "Oltre il budget, pagato tutto": "Over budget once all is paid", "Ancora da pagare": "Still to pay", "Ancora da pagare ▾": "Still to pay ▾", "Ancora da pagare ▴": "Still to pay ▴",
   "Affitto, abbonamenti e pagamenti che si ripetono, non ancora registrati questo mese.": "Rent, subscriptions and repeating payments not recorded yet this month.",
   "Tocca per chiudere": "Tap to close", "Tocca per il grafico e le categorie": "Tap for the chart and categories", "Mese per mese": "Month by month", "Le sue spese": "Its expenses",
   "‹ Storico": "‹ History", "Nessun budget": "No budget", "Cambia budget": "Change budget", "Non contarla": "Leave it out", "Contala di nuovo": "Count it again", "Nessuna spesa in questo mese.": "No expenses this month.",

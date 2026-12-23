@@ -815,7 +815,7 @@ function renderHome() {
     + (s0.budget > 0 ? `<div class="meta center-meta"><span>${daysLeft} giorni alla fine del mese</span></div>`
       : `<div class="meta center-meta"><span>Non hai ancora impostato il budget del mese.</span></div>
       <button class="primary cta" data-go="budget">Imposta il budget</button>`)
-    + dueBox(s, due) + offLine(s0) + unassignedLine(s, s0);
+    + weekBox(s, wk) + dueBox(s, due) + offLine(s0) + unassignedLine(s, s0);
   spendDonut("home-donut", s0, s, { due });
   // le 4 dove spendi di più, più quelle sforate, da pagare o che non conti; le altre si aprono qui sotto
   const all = s0.categories.filter((c) => c.total > 0 || c.budget > 0).sort((a, b) => b.total - a.total);
@@ -839,7 +839,17 @@ function renderHome() {
 const HOME_CATS = 4;
 let homeCatsOpen = false;
 
-/** "Ancora da pagare" (tocca per l'elenco) e "Davvero liberi" = quanto resta meno i pagamenti fissi in arrivo. */
+/** Speso oggi e in questa settimana (senza le categorie che non conti), comprese le spese ancora in coda.
+    La riga ✈️ di un viaggio è il totale di tutto il viaggio: conta nella settimana, non in "Oggi". */
+function weekBox(s, wk) {
+  const week = s.cats.reduce((a, c) => a + (c.weeks?.[wk - 1] || 0), 0);
+  const day = [...(data.recent || []), ...queuedIn(data.summary.sheet)]
+    .filter((t) => t.date === today() && !t.trip && !isExcluded(t.category)).reduce((a, t) => a + t.amount, 0);
+  return `<div class="week-box"><div><span>Oggi</span><b>${eur(r2(day))}</b></div><div><span>Questa settimana</span><b>${eur(r2(week))}</b></div></div>`;
+}
+
+/** "Ancora da pagare" (tocca per l'elenco) e "Davvero liberi" = quanto resta meno i pagamenti fissi in arrivo
+    (se non basta: "Oltre il budget, pagato tutto" = lo sforamento finale). */
 let dueOpen = false;
 function dueBox(s, due) {
   const list = due.filter((d) => !isExcluded(d.category));
@@ -847,7 +857,7 @@ function dueBox(s, due) {
   const tot = r2(list.reduce((a, d) => a + d.amount, 0)), free = r2(s.budget - s.total - tot);
   const when = (d) => d.date ? fmtDay(d.date) : d.day > 1 ? `giorno ${d.day}` : "";
   return `<div class="due-box"><button type="button" data-due aria-expanded="${dueOpen}"><span>Ancora da pagare ${dueOpen ? "▴" : "▾"}</span><b>${eur(tot)}</b></button>
-    <div><span>${free >= 0 ? "Davvero liberi" : "Ti mancano"}</span><b class="${sign(free)}">${eur(Math.abs(free))}</b></div></div>`
+    <div><span>${free >= 0 ? "Davvero liberi" : "Oltre il budget, pagato tutto"}</span><b class="${sign(free)}">${eur(Math.abs(free))}</b></div></div>`
     + (dueOpen ? `<ul class="due-list">${list.map((d) => `<li><span>${emoji(d.category)} ${esc(d.name)}${when(d) ? ` <small>${when(d)}</small>` : ""}</span><b>${eur(d.amount)}</b></li>`).join("")}
       <li class="hint">Affitto, abbonamenti e pagamenti che si ripetono, non ancora registrati questo mese.</li></ul>` : "");
 }
