@@ -716,6 +716,7 @@ details.info[open] { display: grid; gap: 10px; }
 .due-box { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 8px; }
 .due-box > * { background: var(--soft); border-radius: 14px; padding: 10px 12px; text-align: left; color: var(--ink); }
 .due-box > * { display: flex; flex-direction: column; justify-content: space-between; }
+.due-box > :only-child { grid-column: 1 / -1; }
 .due-box span { display: block; color: var(--muted); font-size: 13px; }
 .due-box b { font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .due-box b.pos { color: var(--good); } .due-box b.neg { color: var(--bad); }

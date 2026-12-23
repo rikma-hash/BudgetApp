@@ -849,7 +849,7 @@ function weekBox(s, wk) {
 }
 
 /** "Ancora da pagare" (tocca per l'elenco) e "Davvero liberi" = quanto resta meno i pagamenti fissi in arrivo
-    (se non basta: "Oltre il budget, pagato tutto" = lo sforamento finale). */
+    (se non basta il riquadro non c'è: lo sforamento lo dice già il grafico). */
 let dueOpen = false;
 function dueBox(s, due) {
   const list = due.filter((d) => !isExcluded(d.category));
@@ -857,7 +857,7 @@ function dueBox(s, due) {
   const tot = r2(list.reduce((a, d) => a + d.amount, 0)), free = r2(s.budget - s.total - tot);
   const when = (d) => d.date ? fmtDay(d.date) : d.day > 1 ? `giorno ${d.day}` : "";
   return `<div class="due-box"><button type="button" data-due aria-expanded="${dueOpen}"><span>Ancora da pagare ${dueOpen ? "▴" : "▾"}</span><b>${eur(tot)}</b></button>
-    <div><span>${free >= 0 ? "Davvero liberi" : "Oltre il budget, pagato tutto"}</span><b class="${sign(free)}">${eur(Math.abs(free))}</b></div></div>`
+    ${free >= 0 ? `<div><span>Davvero liberi</span><b class="${sign(free)}">${eur(free)}</b></div>` : ""}</div>`
     + (dueOpen ? `<ul class="due-list">${list.map((d) => `<li><span>${emoji(d.category)} ${esc(d.name)}${when(d) ? ` <small>${when(d)}</small>` : ""}</span><b>${eur(d.amount)}</b></li>`).join("")}
       <li class="hint">Affitto, abbonamenti e pagamenti che si ripetono, non ancora registrati questo mese.</li></ul>` : "");
 }

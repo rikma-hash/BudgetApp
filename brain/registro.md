@@ -260,3 +260,6 @@
 - L'abbonamento non più attivo che vedeva in "Ancora da pagare" veniva dall'elenco Abbonamenti: era già stato tolto da tutti i mesi e da `_Modello` il 23/12, file vero non toccato da Claude.
 - Versione online: nessuna modifica, è ferma alla v48 (ha già i due riquadri e non ha "Ancora da pagare").
 - Provato su copia (8766, 390 px chiaro/scuro, inglese): categoria non contata, spese in coda, rata e viaggio in coda; 15 prove ok.
+
+## 2026-12-23 · Home: tolto "Oltre il budget, pagato tutto" (v68, per l'app dell'utente + amici + online)
+- Non piaceva all'utente: quando i soldi non bastano resta solo "Ancora da pagare", a tutta larghezza. "Davvero liberi" resta quando è positivo. Provato su copia a 390 px.
